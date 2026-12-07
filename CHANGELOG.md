@@ -17,8 +17,23 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - `tools/generate_rules_doc.py` plus `tests/test_docs.py` keep README, docs and
   CHANGELOG aligned with the rule registry.
 
+- `tools/benchmark.py`: reproducible corpus harness with `--self-test` (CI),
+  `--corpus` and deterministic `--adjudicate` sampling.
+- `runners.py`: migration runner detection (Flyway, Prisma, Supabase, Rails,
+  Alembic, goose, dbmate, Sqitch, Liquibase) so `PG008` reflects the real
+  transaction boundary.
+- Ruff-clean tree, linted in CI.
+
 ### Fixed
 
+- Ten false positives found on 151 real migration files, each with a regression
+  test: `PG205` (public schema vs PUBLIC role), `PG009` (PRIMARY KEY/UNIQUE),
+  `PG208` (counters, search vectors, capability tokens), `PG201`/`PG208`
+  (Supabase-owned schemas), `PG204` (public read/insert policies), `PG206`
+  (function attribute clause), `PG014` (`LIKE parent`), `PG107` (pgTAP
+  assertions), `PG004` (metadata-only ALTER).
+- A UTF-8 BOM no longer disables the first statement's rules.
+- `--quiet` no longer writes a summary line into a `--output` JSON file.
 - `--diff` no longer degrades to `HEAD~1` when `origin/<base>` is missing, and
   `changed_sql_under` resolves both sides before the containment check.
 - The GitHub Action renders the PR comment even when the gate fails, and reads

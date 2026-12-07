@@ -258,25 +258,38 @@ postgres-doctor scan . --min-score 80  # 3. 复测达标
 postgres-doctor/
 ├── action.yml                        # 复合 GitHub Action（门禁 + 注解 + PR 评论 + artifact）
 ├── pyproject.toml                    # PEP 621 元数据、uvx 入口、ruff/mypy/pytest 配置
-├── CHANGELOG.md
+├── CHANGELOG.md / CONTRIBUTING.md / LICENSE
 ├── README.md / ROADMAP.md
-├── .github/workflows/ci.yml          # 3 OS × Python 3.11/3.12/3.13 矩阵 + 门禁自测
+├── .cursor/rules/                    # Cursor 规则（同样的「只修被点名行」契约）
+├── .github/
+│   ├── ISSUE_TEMPLATE/               # 误报模板（要求附 explain-finding 输出）/ 规则提案
+│   └── workflows/
+│       ├── ci.yml                    # 3 OS × Python 3.11/3.12/3.13 + lint + 门禁自测 + benchmark
+│       ├── pr-gate.yml               # dogfooding：用自己发布的门禁检查自己的 PR
+│       └── release.yml               # 构建 + twine check + 干净 venv 冒烟 + PyPI 发布
+├── demo/
+│   ├── unsafe/                       # 25/100 FAIL —— AI 刚写出来的迁移
+│   └── safe/                         # 100/100 PASS —— 同一意图的正确写法
 ├── docs/
 │   ├── ARCHITECTURE.md               # 发现层 / 词法层 / 规则引擎 / 评分 / Skill 闭环
+│   ├── CORPUS.md                     # 真实语料误报率测量与逐条核验记录
 │   ├── PRIVACY.md                    # 纯离线、零遥测声明
-│   └── RULES.md                      # 30 条规则的完整说明
+│   ├── RULES.md                      # 33 条规则完整说明（由生成器产出）
+│   └── SKILL_DISTRIBUTION.md         # npx skills add / Cursor / Claude Code 分发
 ├── skills/SKILL.md                   # Agent 自修复技能规范
 ├── src/postgres_doctor/
-│   ├── cli.py                        # scan / rules / explain / init / version
-│   ├── config.py                     # .pgdoctor.toml + 环境变量
+│   ├── cli.py                        # scan / rules / explain / explain-finding / init / version
+│   ├── config.py                     # .pgdoctor.toml + PG_DOCTOR_* 环境变量
 │   ├── discovery.py                  # 文件发现 + ORM 目录识别
-│   ├── gitdiff.py                    # --diff PR 增量门禁
+│   ├── gitdiff.py                    # --diff PR 增量门禁（merge-base + 未跟踪文件）
 │   ├── models.py                     # Finding / FileReport / DiagnosisReport
 │   ├── report.py                     # text / json / markdown / sarif / github 渲染
+│   ├── runners.py                    # 迁移 runner 事务边界识别（Flyway/Prisma/Alembic/...）
 │   ├── scanner.py                    # 编排：发现 → 规则 → 报告
-│   ├── scoring.py                    # 0–100 评分（递减权重 + 规则上限）
+│   ├── scoring.py                    # 0–100 评分（递减权重 + 规则封顶）
+│   ├── trace.py                      # explain-finding 的 token 级追溯
 │   ├── sql/
-│   │   ├── lexer.py                  # PostgreSQL 词法器
+│   │   ├── lexer.py                  # PostgreSQL 词法器（零依赖）
 │   │   ├── statements.py             # 语句切分 + 事务块追踪
 │   │   └── util.py                   # 限定名、括号、列清单解析
 │   └── rules/
@@ -284,7 +297,11 @@ postgres-doctor/
 │       ├── lock_safety.py            # PG001–PG015
 │       ├── index_hygiene.py          # PG101–PG110
 │       └── rls_security.py           # PG201–PG208
-└── tests/                            # 63 个测试 + safe/unsafe 黄金语料
+├── tests/                            # 159 个测试 + safe/unsafe 黄金语料 + 误报回归集
+└── tools/
+    ├── benchmark.py                  # 语料基准（--self-test 进 CI，--adjudicate 抽样核验）
+    ├── generate_rules_doc.py         # 从 RuleMeta 生成 docs/RULES.md（--check 进 CI）
+    └── pre_commit.py                 # 只拦 staged SQL 的 error 的 pre-commit 钩子
 ```
 
 ## 本地开发与验证
