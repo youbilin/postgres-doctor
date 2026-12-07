@@ -32,7 +32,7 @@ jobs:
 
       - name: Fetch the base branch for the diff gate
         if: github.event_name == 'pull_request'
-        run: git fetch --no-tags origin "${{ github.base_ref }}"
+        run: git fetch --no-tags origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}"
 
       - name: Run the migration gate on changed SQL only
         uses: ./
