@@ -1,6 +1,6 @@
 # Rules reference
 
-postgres-doctor ships **30 deterministic rules**. Every rule id is stable; `postgres-doctor explain <ID>` prints the same text.
+postgres-doctor ships **33 deterministic rules**. Every rule id is stable; `postgres-doctor explain <ID>` prints the same text.
 
 Penalties are applied per file with diminishing returns (1st and 2nd hit full, 3rd 50%, 4th 25%, then 10%) and capped per rule per file, so one noisy pattern cannot zero the score.
 
@@ -22,6 +22,9 @@ These are the rules that prevent a migration from taking an `ACCESS EXCLUSIVE`/`
 | `PG010` | warning | -10 | -20 | Foreign key without an index |
 | `PG011` | error | -15 | -15 | Unsafe ALTER TYPE ... ADD VALUE |
 | `PG012` | error | -20 | -20 | VACUUM FULL / CLUSTER on a live table |
+| `PG013` | info | -6 | -12 | ADD COLUMN followed by an UPDATE in one migration |
+| `PG014` | warning | -10 | -20 | CREATE TABLE without a primary key |
+| `PG015` | info | -5 | -5 | VALIDATE CONSTRAINT missing after NOT VALID |
 
 ### `PG001` — CREATE INDEX without CONCURRENTLY
 
@@ -118,6 +121,30 @@ These are the rules that prevent a migration from taking an `ACCESS EXCLUSIVE`/`
 **Why** — VACUUM FULL and CLUSTER take an ACCESS EXCLUSIVE lock for the entire rewrite.
 
 **Fix** — Use pg_repack, or schedule during a maintenance window with a monitored lock_timeout.
+
+### `PG013` — ADD COLUMN followed by an UPDATE in one migration
+
+**Severity** `info` · **Penalty** -6 (cap -12 per file)
+
+**Why** — Adding a column and immediately updating every row in the same migration rewrites the table twice under two exclusive locks, and the UPDATE runs inside the DDL transaction.
+
+**Fix** — Ship the column, then backfill in batches from a job or a separate migration.
+
+### `PG014` — CREATE TABLE without a primary key
+
+**Severity** `warning` · **Penalty** -10 (cap -20 per file)
+
+**Why** — A table without a primary key cannot be logically replicated, blocks most UPDATE/DELETE write paths efficiently, and makes row-level security policies ambiguous.
+
+**Fix** — Declare an explicit PRIMARY KEY (prefer a natural key or a generated uuid/bigint identity).
+
+### `PG015` — VALIDATE CONSTRAINT missing after NOT VALID
+
+**Severity** `info` · **Penalty** -5 (cap -5 per file)
+
+**Why** — A constraint added with NOT VALID is never enforced for existing rows until VALIDATE CONSTRAINT runs, so the data can drift while the schema claims to be validated.
+
+**Fix** — Add a follow-up migration that runs ALTER TABLE ... VALIDATE CONSTRAINT.
 
 ## Query and index hygiene
 

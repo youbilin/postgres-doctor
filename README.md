@@ -58,7 +58,7 @@ postgres-doctor scan supabase/migrations
 
 ```console
 $ postgres-doctor rules
-postgres-doctor 0.2.0 — 30 rule(s)
+postgres-doctor 0.2.0 — 33 rule(s)
 
   PG001  error   -20  [lock] CREATE INDEX without CONCURRENTLY
   PG002  error   -20  [lock] ADD COLUMN NOT NULL without a safe default
@@ -81,9 +81,9 @@ postgres-doctor 0.2.0 — 30 rule(s)
 
 语句切分（`sql/statements.py`）会按括号深度切分 `;`，并记录每条语句是否处于显式事务块内，因此 `CREATE INDEX CONCURRENTLY` 在 `BEGIN` 之后的报错能精确指出行号与列号。
 
-## 规则总览（30 条）
+## 规则总览（33 条）
 
-### 锁表与迁移安全（PG001–PG012）
+### 锁表与迁移安全（PG001–PG015）
 
 | ID | 严重级 | 扣分 | 说明 |
 | --- | --- | --- | --- |
@@ -99,6 +99,9 @@ postgres-doctor 0.2.0 — 30 rule(s)
 | `PG010` | warning | -10 | 外键列缺少索引 |
 | `PG011` | error | -15 | `ALTER TYPE ... ADD VALUE` 无法在事务内执行 |
 | `PG012` | error | -20 | `VACUUM FULL` / `CLUSTER` 长时间独占锁 |
+| `PG013` | info | -6 | 同一迁移里 `ADD COLUMN` 后紧跟全表 `UPDATE` |
+| `PG014` | warning | -10 | `CREATE TABLE` 缺主键 |
+| `PG015` | info | -5 | `NOT VALID` 约束从未 `VALIDATE CONSTRAINT` |
 
 ### 查询与索引卫生（PG101–PG110）
 
@@ -278,7 +281,7 @@ postgres-doctor/
 │   │   └── util.py                   # 限定名、括号、列清单解析
 │   └── rules/
 │       ├── base.py                   # RuleMeta / FileContext
-│       ├── lock_safety.py            # PG001–PG012
+│       ├── lock_safety.py            # PG001–PG015
 │       ├── index_hygiene.py          # PG101–PG110
 │       └── rls_security.py           # PG201–PG208
 └── tests/                            # 63 个测试 + safe/unsafe 黄金语料

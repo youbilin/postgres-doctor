@@ -4,6 +4,26 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `PG013` ADD COLUMN followed by a full-table UPDATE in the same migration.
+- `PG014` CREATE TABLE without a PRIMARY KEY.
+- `PG015` NOT VALID constraint with no VALIDATE CONSTRAINT.
+- `PG008` now consults the detected migration runner (`runners.py`) instead of
+  guessing the transaction boundary.
+- `explain-finding FILE:LINE[:RULE]` traces one finding back to its token stream.
+- `tools/generate_rules_doc.py` plus `tests/test_docs.py` keep README, docs and
+  CHANGELOG aligned with the rule registry.
+
+### Fixed
+
+- `--diff` no longer degrades to `HEAD~1` when `origin/<base>` is missing, and
+  `changed_sql_under` resolves both sides before the containment check.
+- The GitHub Action renders the PR comment even when the gate fails, and reads
+  the CLI exit code from a step output instead of an unavailable `$GITHUB_OUTPUT`.
+
 ## [0.2.0] — 2026-12-07
 
 ### Added

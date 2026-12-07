@@ -182,6 +182,50 @@ PG012 = RuleMeta(
     max_penalty=20,
 )
 
+
+PG013 = RuleMeta(
+    id="PG013",
+    title="ADD COLUMN followed by an UPDATE in one migration",
+    severity="info",
+    penalty=6,
+    category="lock",
+    summary=(
+        "Adding a column and immediately updating every row in the same migration rewrites the table twice "
+        "under two exclusive locks, and the UPDATE runs inside the DDL transaction."
+    ),
+    fix="Ship the column, then backfill in batches from a job or a separate migration.",
+    max_penalty=12,
+)
+
+PG014 = RuleMeta(
+    id="PG014",
+    title="CREATE TABLE without a primary key",
+    severity="warning",
+    penalty=10,
+    category="lock",
+    summary=(
+        "A table without a primary key cannot be logically replicated, blocks most UPDATE/DELETE write "
+        "paths efficiently, and makes row-level security policies ambiguous."
+    ),
+    fix="Declare an explicit PRIMARY KEY (prefer a natural key or a generated uuid/bigint identity).",
+    max_penalty=20,
+)
+
+PG015 = RuleMeta(
+    id="PG015",
+    title="VALIDATE CONSTRAINT missing after NOT VALID",
+    severity="info",
+    penalty=5,
+    category="lock",
+    summary=(
+        "A constraint added with NOT VALID is never enforced for existing rows until VALIDATE CONSTRAINT "
+        "runs, so the data can drift while the schema claims to be validated."
+    ),
+    fix="Add a follow-up migration that runs ALTER TABLE ... VALIDATE CONSTRAINT.",
+    max_penalty=5,
+)
+
+
 DDL_LOCK_RULES: tuple[RuleMeta, ...] = (
     PG001,
     PG002,
@@ -195,6 +239,9 @@ DDL_LOCK_RULES: tuple[RuleMeta, ...] = (
     PG010,
     PG011,
     PG012,
+    PG013,
+    PG014,
+    PG015,
 )
 
 _NON_CONSTANT_DEFAULT_WORDS = frozenset(
@@ -624,6 +671,82 @@ def _vacuum_full(ctx: FileContext) -> Iterator[Finding]:
             )
 
 
+
+def _add_column_then_update(ctx: FileContext) -> Iterator[Finding]:
+    """PG013: ADD COLUMN and a full-table UPDATE in the same migration."""
+    added_column = False
+    add_line = 0
+    for statement in ctx.statements:
+        if statement.starts_with("ALTER", "TABLE") and statement.contains("ADD", "COLUMN"):
+            added_column = True
+            add_line = statement.tokens[0].line
+            continue
+        if not added_column:
+            continue
+        if statement.verb == "UPDATE" and not statement.contains("WHERE"):
+            first = statement.tokens[0]
+            yield ctx.finding(
+                PG013,
+                f"Column added at line {add_line} is backfilled by a full-table UPDATE in the same migration.",
+                line=first.line,
+                column=first.column,
+            )
+            return
+
+
+def _create_table_without_pk(ctx: FileContext) -> Iterator[Finding]:
+    """PG014: a new table with no PRIMARY KEY (and no UNIQUE that could stand in)."""
+    for statement in ctx.statements:
+        if not statement.starts_with("CREATE", "TABLE"):
+            continue
+        if statement.contains("AS", "SELECT"):
+            continue
+        if statement.contains("PARTITION", "OF"):
+            continue
+        if statement.contains("PRIMARY", "KEY") or statement.contains("UNIQUE"):
+            continue
+        if not any(is_punct(token, "(") for token in statement.tokens):
+            continue
+        index = 2
+        while (
+            index < len(statement.tokens)
+            and statement.tokens[index].kind == WORD
+            and statement.tokens[index].text.upper() in ("IF", "NOT", "EXISTS")
+        ):
+            index += 1
+        name = read_qualified_name(statement.tokens, index)
+        label = name.display if name else "<unknown>"
+        first = statement.tokens[0]
+        yield ctx.finding(
+            PG014,
+            f"Table '{label}' is created without a PRIMARY KEY.",
+            line=first.line,
+            column=first.column,
+        )
+
+
+def _not_valid_without_validate(ctx: FileContext) -> Iterator[Finding]:
+    """PG015: a NOT VALID constraint with no VALIDATE CONSTRAINT anywhere in the file."""
+    validated = any(
+        statement.starts_with("ALTER", "TABLE") and statement.contains("VALIDATE", "CONSTRAINT")
+        for statement in ctx.statements
+    )
+    if validated:
+        return
+    for statement in ctx.statements:
+        if not statement.starts_with("ALTER", "TABLE"):
+            continue
+        if not statement.contains("NOT", "VALID"):
+            continue
+        first = statement.tokens[0]
+        yield ctx.finding(
+            PG015,
+            "Constraint added as NOT VALID but never validated; existing rows stay unchecked.",
+            line=first.line,
+            column=first.column,
+        )
+
+
 def check_lock_safety(ctx: FileContext) -> Iterator[Finding]:
     """Run every lock-safety rule against a parsed file."""
     yield from _create_index(ctx)
@@ -637,3 +760,6 @@ def check_lock_safety(ctx: FileContext) -> Iterator[Finding]:
     yield from _foreign_key_without_index(ctx)
     yield from _alter_type_add_value(ctx)
     yield from _vacuum_full(ctx)
+    yield from _add_column_then_update(ctx)
+    yield from _create_table_without_pk(ctx)
+    yield from _not_valid_without_validate(ctx)

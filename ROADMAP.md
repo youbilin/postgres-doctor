@@ -49,7 +49,7 @@ Postgres Doctor 采用 **“零库连接静态扫描 + 0–100 体检分门禁 +
 
 - [x] 自研 PostgreSQL 词法器替换正则：行/嵌套块注释、`'it''s'`、`E'..'`、`$$..$$`、`"Quoted"`、`::`/`->>` 运算符、位置追踪。
 - [x] 括号感知的语句切分 + `BEGIN/COMMIT` 事务块追踪。
-- [x] 30 条规则（12 锁表 + 10 查询 + 8 安全），超出原定 15 条目标。
+- [x] 33 条规则（15 锁表 + 10 查询 + 8 安全），含 `PG013`–`PG015`（同迁移回填、缺主键、`NOT VALID` 未校验）。
 - [x] 0–100 评分：递减权重 + 规则封顶 + 确定性排序。
 - [x] 终端彩排/JSON/Markdown/SARIF/GitHub 注解 五种输出。
 - [x] 63 个单元测试，含每规则「正例触发 / 修复后静默」黄金语料。
@@ -83,9 +83,8 @@ Postgres Doctor 采用 **“零库连接静态扫描 + 0–100 体检分门禁 +
 3. **可选 `--ast` 后端**：接入 `sqlglot` 做表达式级校验（如 `PG106` 的隐式 cast 判定），默认仍走零依赖词法层。
 4. **Demo GIF**：左侧 Agent 写出锁表迁移 35/100 FAIL，右侧 Skill 修复后 100/100 PASS，用于 README 首屏。
 5. **规则扩展候选**（按社区票数排序）：
-   - `PG013` `ADD COLUMN` 与后续 `UPDATE` 同文件（可合并为一次重写）
-   - `PG014` `CREATE TABLE` 缺主键
-   - `PG015` 分区表 `ATTACH PARTITION` 未加约束排除
+   - `PG016` 分区表 `ATTACH PARTITION` 未加约束排除
+   - `PG017` `CREATE INDEX` 列顺序与查询谓词不匹配
    - `PG214` Supabase `auth.uid()` 策略缺少 `TO authenticated`
    - `PG215` `current_setting()` 未使用 `true` 第二参数（缺省值）
 

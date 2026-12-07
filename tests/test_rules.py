@@ -69,6 +69,21 @@ _CASES: list[tuple[str, str, str]] = [
         "VACUUM (ANALYZE) orders;",
     ),
     (
+        "PG013",
+        "ALTER TABLE orders ADD COLUMN archived boolean;\nUPDATE orders SET archived = false;",
+        "ALTER TABLE orders ADD COLUMN archived boolean DEFAULT false;",
+    ),
+    (
+        "PG014",
+        "CREATE TABLE audit_log (id uuid, note text);",
+        "CREATE TABLE audit_log (id uuid PRIMARY KEY, note text);",
+    ),
+    (
+        "PG015",
+        "ALTER TABLE orders ADD CONSTRAINT ck_total CHECK (total >= 0) NOT VALID;",
+        "ALTER TABLE orders ADD CONSTRAINT ck_total CHECK (total >= 0) NOT VALID;\nALTER TABLE orders VALIDATE CONSTRAINT ck_total;",
+    ),
+    (
         "PG101",
         "SELECT * FROM orders;",
         "SELECT id, total FROM orders;",
