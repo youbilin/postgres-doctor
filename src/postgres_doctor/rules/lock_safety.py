@@ -401,9 +401,13 @@ def _alter_actions(tokens: list[Token]) -> list[int]:
         token = tokens[index]
         if token.kind == PUNCT and token.text == "," and depths[index] == 0:
             positions.append(index + 1)
-        elif token.kind == WORD and token.text.upper() in action_words and depths[index] == 0:
-            if all(index != pos for pos in positions):
-                positions.append(index)
+        elif (
+            token.kind == WORD
+            and token.text.upper() in action_words
+            and depths[index] == 0
+            and index not in positions
+        ):
+            positions.append(index)
         index += 1
     return sorted(set(positions))
 
@@ -496,9 +500,7 @@ def _is_metadata_only_alter(statement: Statement) -> bool:
     # `SET (fillfactor = 70)` / `RESET (autovacuum_enabled)` are storage params.
     if words[0] == "RESET":
         return True
-    if words[0] == "SET" and start + 1 < len(tokens) and is_punct(tokens[start + 1], "("):
-        return True
-    return False
+    return words[0] == "SET" and start + 1 < len(tokens) and is_punct(tokens[start + 1], "(")
 
 
 def _alter_without_lock_timeout(ctx: FileContext) -> Iterator[Finding]:

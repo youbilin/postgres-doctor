@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from postgres_doctor.sql.lexer import NUMBER, OP, PARAM, PUNCT, QIDENT, STRING, WORD, Token
+from postgres_doctor.sql.lexer import OP, PUNCT, QIDENT, WORD, Token
 from postgres_doctor.sql.statements import Statement
 
 _RESERVED_NAME_STOP = frozenset(
@@ -17,7 +17,6 @@ _RESERVED_NAME_STOP = frozenset(
         "WITH",
         "INCLUDE",
         "TABLESPACE",
-        "WHERE",
         "NULLS",
         "DEFAULT",
     }

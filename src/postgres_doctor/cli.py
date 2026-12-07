@@ -20,7 +20,7 @@ from postgres_doctor.report import (
     render_text,
     summary_line,
 )
-from postgres_doctor.rules import RULE_METAS, RULE_IDS
+from postgres_doctor.rules import RULE_IDS, RULE_METAS
 from postgres_doctor.scanner import scan_files
 
 VERSION = "0.2.0"

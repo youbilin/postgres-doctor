@@ -8,8 +8,8 @@ from postgres_doctor.config import Config, load_config
 from postgres_doctor.discovery import discover_sql_files
 from postgres_doctor.models import DiagnosisReport, Finding
 from postgres_doctor.rules import ALL_RULES, RULE_METAS
-from postgres_doctor.runners import detect_runner
 from postgres_doctor.rules.base import FileContext
+from postgres_doctor.runners import detect_runner
 from postgres_doctor.scoring import build_report
 
 

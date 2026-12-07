@@ -33,7 +33,6 @@ class TestScoring(unittest.TestCase):
 
     def test_repeated_hits_get_diminishing_returns(self) -> None:
         penalty = RULE_METAS["PG101"].penalty
-        one = score_findings([_finding("PG101", 1)], RULE_METAS)
         two = score_findings([_finding("PG101", 1), _finding("PG101", 2)], RULE_METAS)
         five = score_findings([_finding("PG101", n) for n in range(1, 6)], RULE_METAS)
         # The first two hits count in full, so 2 hits cost exactly 2 penalties.

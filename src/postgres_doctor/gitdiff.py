@@ -7,6 +7,7 @@ today, and blocking new work on legacy debt destroys trust in the tool.
 
 from __future__ import annotations
 
+import contextlib
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -72,10 +73,7 @@ def _resolve_base(base: str, cwd: Path) -> str:
     undefined, which used to silently degrade the gate to ``HEAD~1`` and score
     zero files.
     """
-    if "/" in base or base.startswith("refs/"):
-        candidates = [base]
-    else:
-        candidates = [base, f"origin/{base}", f"upstream/{base}"]
+    candidates = [base] if "/" in base or base.startswith("refs/") else [base, f"origin/{base}", f"upstream/{base}"]
 
     for candidate in candidates:
         if _ref_exists(candidate, cwd):
@@ -88,13 +86,8 @@ def _resolve_base(base: str, cwd: Path) -> str:
         except GitError:
             continue
         # A plain fetch of a branch only updates FETCH_HEAD; materialise the remote ref too.
-        try:
-            _run_git(
-                ["update-ref", f"refs/remotes/{remote}/{branch}", "FETCH_HEAD"],
-                cwd,
-            )
-        except GitError:
-            pass
+        with contextlib.suppress(GitError):
+            _run_git(["update-ref", f"refs/remotes/{remote}/{branch}", "FETCH_HEAD"], cwd)
         if _ref_exists(f"{remote}/{branch}", cwd):
             return f"{remote}/{branch}"
         if _ref_exists("FETCH_HEAD", cwd):

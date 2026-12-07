@@ -11,9 +11,7 @@ from postgres_doctor.sql.util import (
     find_word,
     is_punct,
     is_word,
-    read_qualified_name,
     skip_parenthesised,
-    unquote,
 )
 
 PG101 = RuleMeta(

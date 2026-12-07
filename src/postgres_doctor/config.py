@@ -43,9 +43,7 @@ class Config:
     def is_rule_enabled(self, rule_id: str) -> bool:
         if rule_id in self.ignore_rules:
             return False
-        if self.only_rules and rule_id not in self.only_rules:
-            return False
-        return True
+        return not (self.only_rules and rule_id not in self.only_rules)
 
     def to_dict(self) -> dict[str, object]:
         return {item.name: getattr(self, item.name) for item in fields(self)}

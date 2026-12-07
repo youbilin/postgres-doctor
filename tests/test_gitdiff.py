@@ -84,9 +84,8 @@ class TestGitDiff(unittest.TestCase):
         self.assertIn("migrations/004.sql", [item.path for item in files])
 
     def test_outside_a_repository_raises(self) -> None:
-        with tempfile.TemporaryDirectory() as plain:
-            with self.assertRaises(GitError):
-                changed_files("main", cwd=Path(plain))
+        with tempfile.TemporaryDirectory() as plain, self.assertRaises(GitError):
+            changed_files("main", cwd=Path(plain))
 
 
 if __name__ == "__main__":

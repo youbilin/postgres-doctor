@@ -8,9 +8,8 @@ from typing import Protocol
 
 from postgres_doctor.config import Config
 from postgres_doctor.models import Finding, Severity
-from postgres_doctor.sql.lexer import Token
-from postgres_doctor.sql.statements import Statement, split_statements, find_sequence
-from postgres_doctor.sql.lexer import tokenize
+from postgres_doctor.sql.lexer import Token, tokenize
+from postgres_doctor.sql.statements import Statement, find_sequence, split_statements
 
 
 @dataclass(frozen=True)

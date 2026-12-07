@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from functools import cached_property
 
 from postgres_doctor.sql.lexer import PUNCT, WORD, Token, tokenize
@@ -39,7 +39,7 @@ class Statement:
         words = self.words
         if len(words) < len(sequence):
             return False
-        return all(word == expected for word, expected in zip(words, sequence))
+        return all(word == expected for word, expected in zip(words, sequence, strict=False))
 
     def contains(self, *sequence: str) -> bool:
         """True when *sequence* appears as consecutive word tokens anywhere."""

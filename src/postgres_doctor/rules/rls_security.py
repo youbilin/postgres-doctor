@@ -9,7 +9,6 @@ from postgres_doctor.rules.base import FileContext, RuleMeta
 from postgres_doctor.sql.lexer import WORD
 from postgres_doctor.sql.util import (
     column_list,
-    find_word,
     is_punct,
     is_word,
     read_qualified_name,
@@ -270,9 +269,13 @@ def _policy_name(tokens) -> str:
             depth += 1
         elif is_punct(token, ")"):
             depth -= 1
-        elif depth == 0 and token.kind in (WORD, "qident") and index > 1:
-            if index >= 2 and str(tokens[index - 1].text).upper() == "POLICY":
-                return token.text
+        elif (
+            depth == 0
+            and token.kind in (WORD, "qident")
+            and index >= 2
+            and str(tokens[index - 1].text).upper() == "POLICY"
+        ):
+            return token.text
     return "?"
 
 
