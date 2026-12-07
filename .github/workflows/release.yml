@@ -1,0 +1,80 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish to PyPI (requires the PYPI_API_TOKEN secret)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and verify distributions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install build tooling
+        run: python -m pip install --upgrade build twine
+
+      - name: Build sdist and wheel
+        run: python -m build
+
+      - name: Check the metadata
+        run: python -m twine check dist/*
+
+      - name: Install the wheel into a clean environment and smoke test it
+        run: |
+          python -m venv /tmp/verify
+          /tmp/verify/bin/python -m pip install --quiet dist/*.whl
+          /tmp/verify/bin/postgres-doctor --version
+          # The installed wheel ships no runtime dependency: this must not need the network.
+          /tmp/verify/bin/python - <<'PY'
+          import importlib.metadata as md
+          requires = md.requires("postgres-doctor") or []
+          hard = [r for r in requires if "extra ==" not in r]
+          assert not hard, f"unexpected runtime dependencies: {hard}"
+          print("runtime dependencies: none")
+          PY
+          /tmp/verify/bin/postgres-doctor scan tests/fixtures/safe --min-score 100
+          if /tmp/verify/bin/postgres-doctor scan tests/fixtures/unsafe --min-score 90; then
+            echo "::error::the unsafe corpus must fail the gate"
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    name: Publish to PyPI
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.publish
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/postgres-doctor
+    permissions:
+      id-token: write  # trusted publishing; no long-lived token needed
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_API_TOKEN }}
+          skip-existing: true
