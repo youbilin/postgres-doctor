@@ -64,6 +64,17 @@ jobs:
           set -e
           postgres-doctor scan tests/fixtures/safe --min-score 100
 
+      - name: Demo before/after behaves as advertised in the README
+        shell: bash
+        run: |
+          set -e
+          postgres-doctor scan demo/safe --min-score 100
+          if postgres-doctor scan demo/unsafe --min-score 90; then
+            echo "::error::demo/unsafe must fail the gate"
+            exit 1
+          fi
+          echo "demo/unsafe correctly failed the gate"
+
   gate:
     name: Migration gate demo
     runs-on: ubuntu-latest
@@ -73,10 +84,11 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -e .
+      - run: python tools/generate_rules_doc.py --check
       - name: Run the bundled GitHub Action against the demo PR corpus
         uses: ./
         with:
-          path: tests/fixtures/unsafe
+          path: demo/unsafe
           min-score: "90"
           comment: "false"
           fail-on-warning: "false"

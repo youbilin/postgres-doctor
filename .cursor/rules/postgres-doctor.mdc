@@ -1,0 +1,40 @@
+---
+description: PostgreSQL migration safety gate (postgres-doctor)
+globs: ["**/*.sql", "**/migrations/**", "**/supabase/**", "**/prisma/**"]
+alwaysApply: false
+---
+
+# PostgreSQL migrations: run postgres-doctor before you finish
+
+This repository is gated by `postgres-doctor`. A migration that scores below the
+configured `min_score` fails CI.
+
+## Before finalising any change that touches `.sql`
+
+```bash
+postgres-doctor scan . --format json --output .pgdoctor-report.json
+postgres-doctor scan . --diff origin/main        # PR scope only
+```
+
+## Rules that must never be violated
+
+- `PG001` — every `CREATE INDEX` on a table that exists in production uses
+  `CONCURRENTLY`, and lives in its own non-transactional migration.
+- `PG002` — never `ADD COLUMN ... NOT NULL` without a constant `DEFAULT`; add it
+  nullable, backfill, then `SET NOT NULL`.
+- `PG003` — never put `CONCURRENTLY` inside `BEGIN ... COMMIT`.
+- `PG005` — never `DROP TABLE` / `DROP COLUMN` / `TRUNCATE` without explicit
+  user sign-off.
+- `PG102` — never `UPDATE` / `DELETE` without `WHERE`.
+- `PG201`/`PG202` — a tenant table needs `ENABLE ROW LEVEL SECURITY` and write
+  policies need `WITH CHECK`.
+
+## Workflow
+
+1. Run the scan. 2. Fix **only** the reported lines. 3. Re-run until exit 0.
+4. Report the score delta in one line.
+
+Do not reformat unrelated SQL, do not rewrite already-applied migrations, and do
+not lower `min_score` or add `ignore_rules` to make the gate pass. If a finding
+is wrong, run `postgres-doctor explain-finding <file>:<line>:<RULE>` and quote
+the token trace when you report it.

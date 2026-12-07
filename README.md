@@ -36,6 +36,15 @@ Postgres Doctor  v0.2.0
 2. **N+1 查询、缺索引与多租户 RLS 遗漏**：垂直数据库后端的静态防呆护栏严重缺失——React 生态已有万星 `react-doctor`，而数据库与后端垂直栈仍近乎空白。
 3. **防止 AI 借“修 Bug”名义大面积改写正常代码**：通过结构化 JSON 报错与 PR 增量 `--diff` 门禁，把 Agent 的修复动作严格限定在被点名的行。
 
+## 15 秒演示
+
+```bash
+postgres-doctor scan demo/unsafe --min-score 90   # 25/100 FAIL, exit 1  ← AI 刚写出来的迁移
+postgres-doctor scan demo/safe   --min-score 100  # 100/100 PASS, exit 0 ← 按建议修完之后
+```
+
+`demo/unsafe` 与 `demo/safe` 是同一意图的两份迁移，差异就是「AI 只在本机空库跑通过」与「上生产也安全」之间的全部差别。
+
 ## 快速开始
 
 ```bash
