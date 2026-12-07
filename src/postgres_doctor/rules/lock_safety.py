@@ -553,22 +553,27 @@ def _concurrently_in_multi_statement_file(ctx: FileContext) -> Iterator[Finding]
 
 
 def _constraint_validation(ctx: FileContext) -> Iterator[Finding]:
+    """PG009: only CHECK and FOREIGN KEY need the NOT VALID two-step dance.
+
+    PRIMARY KEY, UNIQUE and EXCLUDE constraints are a different problem: adding
+    them to an existing table builds an index and locks it either way, so
+    demanding NOT VALID there would be wrong advice.
+    """
     for statement in _alter_table_statements(ctx):
         tokens = statement.tokens
         if not any(token.matches("ADD") for token in tokens):
             continue
-        if not any(token.matches("CONSTRAINT", "CHECK", "FOREIGN") for token in tokens):
+        is_check = statement.contains("CHECK")
+        is_foreign_key = statement.contains("FOREIGN", "KEY")
+        if not (is_check or is_foreign_key):
             continue
-        if any(token.matches("NOT") for token in tokens) and statement.contains("NOT", "VALID"):
-            continue
-        if not statement.contains("CONSTRAINT") and not statement.contains("CHECK") and not statement.contains(
-            "FOREIGN", "KEY"
-        ):
+        if statement.contains("NOT", "VALID"):
             continue
         first = tokens[0]
+        kind = "CHECK" if is_check else "FOREIGN KEY"
         yield ctx.finding(
             PG009,
-            "Adding a CHECK/FOREIGN KEY constraint without NOT VALID scans and locks the entire table.",
+            f"Adding a {kind} constraint without NOT VALID scans and locks the entire table.",
             line=first.line,
             column=first.column,
         )

@@ -137,6 +137,19 @@ class TestCli(unittest.TestCase):
         code, _, _ = run_cli("scan", str(self.root / "m.sql"), "--no-color")
         self.assertEqual(code, 0)
 
+    def test_quiet_with_output_writes_valid_json(self) -> None:
+        """--quiet must not poison a --output file: consumers parse that path."""
+        self._write("m.sql", "SELECT * FROM orders;\n")
+        out_file = self.root / "report.json"
+        code, stdout, _ = run_cli(
+            "scan", str(self.root / "m.sql"), "--format", "json",
+            "--output", str(out_file), "--min-score", "0", "--quiet",
+        )
+        self.assertEqual(code, 0)
+        payload = json.loads(out_file.read_text(encoding="utf-8"))
+        self.assertIn("findings", payload)
+        self.assertIn("postgres-doctor:", stdout)
+
     def test_output_file(self) -> None:
         self._write("m.sql", "SELECT * FROM orders;\n")
         out_file = self.root / "report.json"

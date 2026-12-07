@@ -202,9 +202,7 @@ def _run_diff_scan(target: Path, config: Config, diff_base: str, args: argparse.
 def _emit(report: DiagnosisReport, config: Config, args: argparse.Namespace) -> int:
     fmt = config.format if config.format in FORMATS else "text"
 
-    if args.quiet:
-        output = summary_line(report)
-    elif fmt == "json":
+    if fmt == "json":
         output = render_json(report)
     elif fmt == "markdown":
         output = render_markdown(report)
@@ -217,8 +215,13 @@ def _emit(report: DiagnosisReport, config: Config, args: argparse.Namespace) -> 
         output = render_text(report, color=color)
 
     if args.output:
+        # --quiet is a stdout concern only: the file must always contain the
+        # requested format, otherwise `--format json --output x.json -q` writes a
+        # one-line summary into a .json path and every consumer breaks.
         Path(args.output).write_text(output + "\n", encoding="utf-8")
-        print(summary_line(report), file=sys.stderr)
+        print(summary_line(report))
+    elif args.quiet:
+        print(summary_line(report))
     else:
         print(output)
 

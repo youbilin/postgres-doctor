@@ -170,6 +170,12 @@ SAFE_COLUMN_SUFFIXES = (
     "_token_id",
     "_fingerprint",
     "_last4",
+    "_count",
+    "_length",
+    "_size",
+    "_bytes",
+    "_expires_at",
+    "_at",
 )
 
 
@@ -289,34 +295,101 @@ def _force_rls(ctx: FileContext) -> Iterator[Finding]:
 
 
 def _permissive_predicate(ctx: FileContext) -> Iterator[Finding]:
+    """PG204: USING (true) only matters when the policy can write or leaks tenant rows.
+
+    Supabase and most public-read schemas deliberately use
+    ``for select using (true)`` on catalogue tables. Flagging that as an error
+    made the tool cry wolf on 13 of 49 real migrations, so a SELECT-only policy
+    on a table without a tenant/user column is not reported at all.
+    """
     for statement in ctx.statements:
         if not statement.starts_with("CREATE", "POLICY"):
             continue
         tokens = statement.tokens
+        words = statement.words
+
+        covers_write = any(word in {"ALL", "INSERT", "UPDATE", "DELETE"} for word in words[3:])
+        is_select_only = "SELECT" in words and not covers_write
+
+        table = _policy_table(tokens)
+        tenant_scoped = _has_tenant_column(ctx, table)
+
         for index, token in enumerate(tokens):
             if not is_word(token, "USING") and not is_word(token, "CHECK"):
                 continue
             if index + 1 >= len(tokens) or not is_punct(tokens[index + 1], "("):
                 continue
             end = skip_parenthesised(tokens, index + 1)
-            inner = [tok for tok in tokens[index + 2 : end - 1]]
+            inner = tokens[index + 2 : end - 1]
             text = " ".join(tok.text.upper() for tok in inner)
-            if text in {"TRUE", "1 = 1", "1=1"} or inner and inner[0].kind == WORD and inner[0].text.upper() == "TRUE":
-                yield ctx.finding(
-                    PG204,
-                    "RLS predicate is always true, so the policy provides no tenant isolation.",
-                    line=token.line,
-                    column=token.column,
-                )
+            always_true = text in {"TRUE", "1 = 1", "1=1"} or (
+                bool(inner) and inner[0].kind == WORD and inner[0].text.upper() == "TRUE"
+            )
+            if not always_true:
+                continue
+            if is_select_only and not tenant_scoped:
+                continue
+            yield ctx.finding(
+                PG204,
+                "RLS predicate is always true, so the policy provides no isolation.",
+                line=token.line,
+                column=token.column,
+                severity="error" if covers_write else "warning",
+                penalty=PG204.penalty if covers_write else 8,
+            )
+
+
+def _policy_table(tokens: list) -> str:
+    """Table name following the ON keyword of a CREATE POLICY statement."""
+    for index, token in enumerate(tokens):
+        if token.kind == WORD and token.text.upper() == "ON" and index + 1 < len(tokens):
+            name = read_qualified_name(tokens, index + 1)
+            if name:
+                return name.display
+    return ""
+
+
+def _has_tenant_column(ctx: FileContext, table: str) -> bool:
+    if not table:
+        return False
+    needle = table.split(".")[-1]
+    for name, columns, _line, _column in _created_tables(ctx):
+        if name == table or name.split(".")[-1] == needle:
+            return any(
+                column in {"tenant_id", "org_id", "organization_id", "account_id", "user_id", "owner_id"}
+                for column in columns
+            )
+    return False
 
 
 def _grant_public(ctx: FileContext) -> Iterator[Finding]:
+    """PG205: only `TO PUBLIC` is a problem; `ON TABLE public.x TO authenticated` is fine.
+
+    The public *schema* appears in almost every Supabase migration, so a bare word
+    search for PUBLIC produced a false positive on every `GRANT ... ON TABLE
+    public.x TO authenticated` line. The role must follow the TO keyword.
+    """
     for statement in ctx.statements:
         if statement.verb != "GRANT":
             continue
-        if not statement.contains("PUBLIC"):
+        tokens = statement.tokens
+        role_positions = [
+            index
+            for index, token in enumerate(tokens)
+            if token.kind == WORD and token.text.upper() == "TO"
+        ]
+        if not role_positions:
             continue
-        first = statement.tokens[0]
+        # The last TO introduces the grantee list.
+        start = role_positions[-1]
+        grantees = [
+            unquote(token.text).upper()
+            for token in tokens[start + 1 :]
+            if token.kind in (WORD, "qident")
+        ]
+        if "PUBLIC" not in grantees:
+            continue
+        first = tokens[0]
         yield ctx.finding(
             PG205,
             "GRANT ... TO PUBLIC exposes the object to every role, including the anonymous API role.",
@@ -364,13 +437,54 @@ def _dynamic_sql_concat(ctx: FileContext) -> Iterator[Finding]:
             continue
 
 
+def _column_types(ctx: FileContext, table: str) -> dict[str, str]:
+    """Map column name -> declared type for one CREATE TABLE statement."""
+    types: dict[str, str] = {}
+    needle = table.split(".")[-1]
+    for statement in ctx.statements:
+        if not statement.starts_with("CREATE", "TABLE"):
+            continue
+        tokens = statement.tokens
+        index = 2
+        name = read_qualified_name(tokens, index)
+        if name is None or (name.display != table and name.basename != needle):
+            continue
+        paren = next((i for i, tok in enumerate(tokens) if is_punct(tok, "(")), None)
+        if paren is None:
+            continue
+        end = skip_parenthesised(tokens, paren)
+        current: str | None = None
+        depth = 0
+        for token in tokens[paren + 1 : end - 1]:
+            if is_punct(token, "("):
+                depth += 1
+            elif is_punct(token, ")"):
+                depth = max(0, depth - 1)
+            if depth == 0 and is_punct(token, ","):
+                current = None
+                continue
+            if current is None and token.kind in (WORD, "qident"):
+                current = unquote(token.text)
+                continue
+            if current and current not in types and token.kind == WORD:
+                types[current] = token.text.lower()
+        break
+    return types
+
+
+_NON_SECRET_TYPES = frozenset({"tsvector", "tsquery", "vector", "jsonb", "json"})
+
+
 def _sensitive_columns(ctx: FileContext) -> Iterator[Finding]:
     for name, columns, line, column in _created_tables(ctx):
+        types = _column_types(ctx, name)
         hits = [
             item
             for item in columns
             if any(hint in item.lower() for hint in SENSITIVE_COLUMN_HINTS)
             and not any(item.lower().endswith(suffix) for suffix in SAFE_COLUMN_SUFFIXES)
+            and item.lower() not in {"fts_tokens", "title_tokens", "content_tokens", "search_tokens"}
+            and types.get(item, "") not in _NON_SECRET_TYPES
         ]
         if not hits:
             continue

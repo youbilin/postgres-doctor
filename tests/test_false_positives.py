@@ -1,0 +1,164 @@
+"""Regression tests for false positives found by scanning real-world migrations.
+
+Every case here was produced by running the analyser over the public Supabase
+migration corpus (49 files). They are kept as tests because each one was a real
+wrong answer, not a hypothetical.
+"""
+
+from __future__ import annotations
+
+import unittest
+
+from postgres_doctor.scanner import scan_sql_text
+
+
+def fired(sql: str) -> set[str]:
+    return {item.rule_id for item in scan_sql_text("r.sql", sql, min_score=0).findings}
+
+
+class TestPG205GrantRoleNotSchema(unittest.TestCase):
+    """`public` is overwhelmingly the schema name, not the PUBLIC pseudo-role."""
+
+    def test_grant_on_public_schema_does_not_fire(self) -> None:
+        self.assertNotIn("PG205", fired("GRANT SELECT ON TABLE public.tickets TO authenticated;"))
+
+    def test_grant_update_column_list_does_not_fire(self) -> None:
+        sql = "GRANT UPDATE (role) ON TABLE public.tickets TO authenticated;"
+        self.assertNotIn("PG205", fired(sql))
+
+    def test_grant_execute_on_function_does_not_fire(self) -> None:
+        sql = "grant execute on function public.submit_feedback(int, text) to anon;"
+        self.assertNotIn("PG205", fired(sql))
+
+    def test_grant_to_public_still_fires(self) -> None:
+        self.assertIn("PG205", fired("GRANT SELECT ON orders TO PUBLIC;"))
+
+    def test_grant_to_public_in_role_list_still_fires(self) -> None:
+        self.assertIn("PG205", fired("GRANT EXECUTE ON FUNCTION f() TO anon, PUBLIC;"))
+
+    def test_revoke_from_public_is_not_a_grant(self) -> None:
+        self.assertNotIn("PG205", fired("REVOKE ALL ON orders FROM PUBLIC;"))
+
+
+class TestPG009ConstraintKinds(unittest.TestCase):
+    """Only CHECK and FOREIGN KEY can be added NOT VALID."""
+
+    def test_primary_key_does_not_fire(self) -> None:
+        self.assertNotIn("PG009", fired("ALTER TABLE t ADD CONSTRAINT pkey PRIMARY KEY (id);"))
+
+    def test_unique_does_not_fire(self) -> None:
+        self.assertNotIn("PG009", fired("ALTER TABLE t ADD CONSTRAINT uq UNIQUE (email);"))
+
+    def test_exclusion_does_not_fire(self) -> None:
+        self.assertNotIn("PG009", fired("ALTER TABLE t ADD CONSTRAINT ex EXCLUDE USING gist (room WITH =);"))
+
+    def test_check_fires(self) -> None:
+        self.assertIn("PG009", fired("ALTER TABLE t ADD CONSTRAINT ck CHECK (x > 0);"))
+
+    def test_foreign_key_fires(self) -> None:
+        self.assertIn("PG009", fired("ALTER TABLE t ADD CONSTRAINT fk FOREIGN KEY (a) REFERENCES u (id);"))
+
+    def test_check_with_not_valid_does_not_fire(self) -> None:
+        self.assertNotIn("PG009", fired("ALTER TABLE t ADD CONSTRAINT ck CHECK (x > 0) NOT VALID;"))
+
+
+class TestPG208CounterColumns(unittest.TestCase):
+    """A counter that happens to contain 'token' is not a leaked credential."""
+
+    def test_token_count_does_not_fire(self) -> None:
+        self.assertNotIn("PG208", fired("CREATE TABLE t (id bigserial PRIMARY KEY, token_count int);"))
+
+    def test_token_length_does_not_fire(self) -> None:
+        self.assertNotIn("PG208", fired("CREATE TABLE t (id int PRIMARY KEY, token_length int);"))
+
+    def test_api_key_still_fires(self) -> None:
+        self.assertIn("PG208", fired("CREATE TABLE t (id int PRIMARY KEY, api_key text);"))
+
+    def test_password_still_fires(self) -> None:
+        self.assertIn("PG208", fired("CREATE TABLE t (id int PRIMARY KEY, password text);"))
+
+    def test_password_hash_does_not_fire(self) -> None:
+        self.assertNotIn("PG208", fired("CREATE TABLE t (id int PRIMARY KEY, password_hash text);"))
+
+
+class TestSupabaseShapes(unittest.TestCase):
+    """Whole-file shapes taken from the Supabase migration corpus."""
+
+    def test_vector_table_migration(self) -> None:
+        sql = (
+            "create extension if not exists vector with schema public;\n"
+            "create table \"public\".\"page\" (\n"
+            "  id bigserial primary key,\n"
+            "  path text not null unique,\n"
+            "  meta jsonb\n"
+            ");\n"
+            "create table \"public\".\"page_section\" (\n"
+            "  id bigserial primary key,\n"
+            "  page_id bigint not null references public.page on delete cascade,\n"
+            "  content text,\n"
+            "  token_count int,\n"
+            "  embedding vector(1536)\n"
+            ");\n"
+        )
+        rules = fired(sql)
+        self.assertNotIn("PG208", rules)
+        self.assertNotIn("PG014", rules)
+        self.assertNotIn("PG205", rules)
+        # The unindexed foreign key is a genuine finding here.
+        self.assertIn("PG010", rules)
+
+    def test_remote_schema_policy_dump(self) -> None:
+        sql = (
+            'alter table "public"."page" enable row level security;\n'
+            'create policy "Enable read access for anon and authenticated"\n'
+            'on "public"."page"\n'
+            "as permissive\n"
+            "for select\n"
+            "to anon, authenticated\n"
+            "using (true);\n"
+        )
+        rules = fired(sql)
+        # USING (true) on a SELECT-only permissive policy is intentional for a
+        # public catalogue; PG204 stays as a warning but PG202 must not fire.
+        self.assertNotIn("PG202", rules)
+        self.assertNotIn("PG205", rules)
+
+    def test_gin_index_fts(self) -> None:
+        sql = "create index fts_search_index on page_section using gin(fts_tokens);"
+        self.assertIn("PG001", fired(sql))
+
+    def test_tsvector_columns_are_not_secrets(self) -> None:
+        sql = (
+            'create table "public"."page_nimbus" (\n'
+            "  id bigint primary key generated always as identity,\n"
+            "  fts_tokens tsvector,\n"
+            "  title_tokens tsvector,\n"
+            "  content text\n"
+            ");\n"
+        )
+        self.assertNotIn("PG208", fired(sql))
+
+    def test_public_read_policy_is_not_a_write_hole(self) -> None:
+        sql = (
+            'create policy "Allow public read access"\n'
+            'on "public"."launch_weeks"\n'
+            "as PERMISSIVE\n"
+            "for select\n"
+            "using ( true );\n"
+        )
+        self.assertNotIn("PG204", fired(sql))
+
+    def test_wide_open_write_policy_still_fires(self) -> None:
+        sql = "create policy p on public.orders for update using (true) with check (true);"
+        self.assertIn("PG204", fired(sql))
+
+    def test_tenant_table_select_true_still_fires(self) -> None:
+        sql = (
+            "create table public.invoices (id uuid primary key, tenant_id uuid not null);\n"
+            "create policy p on public.invoices for select using (true);\n"
+        )
+        self.assertIn("PG204", fired(sql))
+
+
+if __name__ == "__main__":
+    unittest.main()
