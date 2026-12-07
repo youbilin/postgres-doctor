@@ -65,6 +65,22 @@ class TestDocsSync(unittest.TestCase):
         changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
         self.assertIn(f"## [{__version__}]", changelog)
 
+    def test_action_inputs_are_used_by_the_action(self) -> None:
+        """Every declared input must actually be wired into a step."""
+        action = (ROOT / "action.yml").read_text(encoding="utf-8")
+        block = action[action.index("inputs:"): action.index("outputs:")]
+        declared = re.findall(r"^  ([a-z][a-z-]*):\n    description:", block, re.MULTILINE)
+        self.assertIn("path", declared)
+        self.assertIn("min-score", declared)
+        for name in declared:
+            self.assertIn(f"inputs.{name}", action, f"input '{name}' is declared but never used")
+
+    def test_workflows_reference_the_local_action_correctly(self) -> None:
+        gate = (ROOT / ".github" / "workflows" / "pr-gate.yml").read_text(encoding="utf-8")
+        self.assertIn("uses: ./", gate)
+        self.assertNotIn("continue-on-error: true", gate)
+        self.assertIn("fetch-depth: 0", gate)
+
     def test_generate_rules_doc_is_a_fixed_point(self) -> None:
         """Re-running the generator must reproduce docs/RULES.md byte for byte."""
         from tools.generate_rules_doc import render_document

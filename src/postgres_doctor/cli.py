@@ -179,7 +179,10 @@ def _run_diff_scan(target: Path, config: Config, diff_base: str, args: argparse.
         return EXIT_USAGE
 
     if not changed:
-        print(f"postgres-doctor: no changed SQL files since {diff_base}; nothing to gate.", file=sys.stderr)
+        print(
+            f"postgres-doctor: no changed SQL files since {diff_base}; nothing to gate.",
+            file=sys.stderr,
+        )
         report = DiagnosisReport(scanned_files=0, score=100, passed=True, min_score=config.min_score)
         return _emit(report, config, args)
 
