@@ -54,23 +54,56 @@ def repo_root(start: Path) -> Path:
     return Path(out.strip())
 
 
+def _ref_exists(ref: str, cwd: Path) -> bool:
+    try:
+        _run_git(["rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"], cwd)
+        return True
+    except GitError:
+        return False
+
+
 def _resolve_base(base: str, cwd: Path) -> str:
-    """Resolve *base* to a commit-ish, falling back to common defaults."""
-    candidates = [base, f"origin/{base}", f"upstream/{base}"]
+    """Resolve *base* to a commit-ish, tolerating a shallow or partial clone.
+
+    Order: the literal ref, ``origin/<base>``, ``upstream/<base>``, then a
+    ``git fetch`` of the base branch into a real remote-tracking ref. The last
+    step matters in CI: ``actions/checkout`` with ``fetch-depth: 0`` plus a bare
+    ``git fetch origin main`` only writes ``FETCH_HEAD``, leaving ``origin/main``
+    undefined, which used to silently degrade the gate to ``HEAD~1`` and score
+    zero files.
+    """
+    if "/" in base or base.startswith("refs/"):
+        candidates = [base]
+    else:
+        candidates = [base, f"origin/{base}", f"upstream/{base}"]
+
     for candidate in candidates:
-        try:
-            _run_git(["rev-parse", "--verify", "--quiet", f"{candidate}^{{commit}}"], cwd)
+        if _ref_exists(candidate, cwd):
             return candidate
-        except GitError:
-            continue
-    # Fall back to the merge base with the default branch.
-    for fallback in ("origin/main", "main", "origin/master", "master", "HEAD~1"):
+
+    branch = base.split("/")[-1]
+    for remote in ("origin", "upstream"):
         try:
-            _run_git(["rev-parse", "--verify", "--quiet", f"{fallback}^{{commit}}"], cwd)
-            return fallback
+            _run_git(["fetch", "--no-tags", "--quiet", remote, branch], cwd)
         except GitError:
             continue
-    raise GitError(f"cannot resolve diff base '{base}'")
+        # A plain fetch of a branch only updates FETCH_HEAD; materialise the remote ref too.
+        try:
+            _run_git(
+                ["update-ref", f"refs/remotes/{remote}/{branch}", "FETCH_HEAD"],
+                cwd,
+            )
+        except GitError:
+            pass
+        if _ref_exists(f"{remote}/{branch}", cwd):
+            return f"{remote}/{branch}"
+        if _ref_exists("FETCH_HEAD", cwd):
+            return "FETCH_HEAD"
+
+    raise GitError(
+        f"cannot resolve diff base '{base}'. Pass a ref that exists locally, "
+        f"for example --diff HEAD~1, or fetch it first."
+    )
 
 
 def _merge_base(base: str, cwd: Path) -> str:

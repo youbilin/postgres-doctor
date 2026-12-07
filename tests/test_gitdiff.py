@@ -51,6 +51,38 @@ class TestGitDiff(unittest.TestCase):
         with tempfile.TemporaryDirectory() as plain:
             self.assertFalse(is_git_repo(Path(plain)))
 
+    def test_explicit_ref_is_not_prefixed(self) -> None:
+        """A ref that already carries a remote prefix must not be doubled to origin/origin/main."""
+        (self.repo / "migrations" / "003.sql").write_text("SELECT 1;\n", encoding="utf-8")
+        _git("add", "-A", cwd=self.repo)
+        _git("commit", "-m", "003", cwd=self.repo)
+        files = changed_files("HEAD~1", cwd=self.repo)
+        self.assertIn("migrations/003.sql", [item.path for item in files])
+
+    def test_fetch_only_base_still_finds_the_change(self) -> None:
+        """CI: `git fetch origin main` writes FETCH_HEAD but no origin/main ref.
+
+        Without the fallback this used to degrade to HEAD~1 and silently score zero
+        files, so the gate passed while an unsafe migration sat in the PR.
+        """
+        remote = Path(self.tmp.name + "-remote")
+        remote.mkdir()
+        subprocess.run(["git", "init", "--bare", "-b", "main", str(remote)], check=True, capture_output=True)
+        _git("remote", "add", "origin", str(remote), cwd=self.repo)
+        _git("push", "--quiet", "origin", "main", cwd=self.repo)  # remote main == commit A
+
+        (self.repo / "migrations" / "004.sql").write_text("SELECT 1;\n", encoding="utf-8")
+        _git("add", "-A", cwd=self.repo)
+        _git("commit", "-m", "004", cwd=self.repo)  # local is now ahead of origin/main
+
+        # Reproduce the CI shape: no local main, no remote-tracking ref, only FETCH_HEAD.
+        _git("update-ref", "-d", "refs/remotes/origin/main", cwd=self.repo)
+        _git("update-ref", "-d", "refs/heads/main", cwd=self.repo)
+        _git("fetch", "--no-tags", "origin", "main", cwd=self.repo)
+
+        files = changed_files("main", cwd=self.repo)
+        self.assertIn("migrations/004.sql", [item.path for item in files])
+
     def test_outside_a_repository_raises(self) -> None:
         with tempfile.TemporaryDirectory() as plain:
             with self.assertRaises(GitError):
