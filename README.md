@@ -85,7 +85,7 @@ postgres-doctor 0.2.0 — 30 rule(s)
 | `PG005` | error | -25 | `DROP TABLE` / `DROP COLUMN` / `TRUNCATE` 破坏性 DDL |
 | `PG006` | error | -20 | 易变默认值（`now()`、`random()`、`gen_random_uuid()`）触发全表重写 |
 | `PG007` | warning | -15 | `ALTER COLUMN TYPE` 重写并独占锁表 |
-| `PG008` | warning | -10 | 单文件出现多个 `CONCURRENTLY`（单事务 runner 会在第二条失败） |
+| `PG008` | warning | -10 | 单文件出现多个 `CONCURRENTLY` 且 runner 按文件包事务（见下节） |
 | `PG009` | warning | -12 | 新增 `CHECK`/`FOREIGN KEY` 未使用 `NOT VALID` |
 | `PG010` | warning | -10 | 外键列缺少索引 |
 | `PG011` | error | -15 | `ALTER TYPE ... ADD VALUE` 无法在事务内执行 |

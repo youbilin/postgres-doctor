@@ -482,6 +482,8 @@ def _alter_column_type(ctx: FileContext) -> Iterator[Finding]:
 
 def _concurrently_in_multi_statement_file(ctx: FileContext) -> Iterator[Finding]:
     """Two or more CONCURRENTLY statements in one file break single-transaction runners."""
+    if ctx.config.transaction_mode == "per-statement":
+        return
     concurrent = [
         statement
         for statement in ctx.statements
@@ -490,9 +492,14 @@ def _concurrently_in_multi_statement_file(ctx: FileContext) -> Iterator[Finding]
     if len(concurrent) < 2:
         return
     first = concurrent[1].tokens[0]
+    if ctx.config.transaction_mode == "per-file":
+        runner = ctx.config.runner or "the migration runner"
+        detail = f"{runner} runs this file in one transaction, so the second CONCURRENTLY statement aborts"
+    else:
+        detail = "most migration runners wrap one file in one transaction, so the second CONCURRENTLY statement aborts"
     yield ctx.finding(
         PG008,
-        f"{len(concurrent)} CONCURRENTLY statements in one file: single-transaction runners abort on the second one.",
+        f"{len(concurrent)} CONCURRENTLY statements in one file: {detail}.",
         line=first.line,
         column=first.column,
     )

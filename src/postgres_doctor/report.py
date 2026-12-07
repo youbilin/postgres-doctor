@@ -170,6 +170,14 @@ def render_text(report: DiagnosisReport, color: bool = False, show_files: bool =
     lines.append("  " + " · ".join(parts))
     if report.scanned_paths:
         lines.append(_paint("  scanned: " + ", ".join(report.scanned_paths), "dim", color))
+    if report.runner:
+        lines.append(
+            _paint(
+                f"  runner:  {report.runner} (transactions: {report.transaction_mode})",
+                "dim",
+                color,
+            )
+        )
 
     if not report.findings:
         lines.append("")

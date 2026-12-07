@@ -8,6 +8,7 @@ from postgres_doctor.config import Config, load_config
 from postgres_doctor.discovery import discover_sql_files
 from postgres_doctor.models import DiagnosisReport, Finding
 from postgres_doctor.rules import ALL_RULES, RULE_METAS
+from postgres_doctor.runners import detect_runner
 from postgres_doctor.rules.base import FileContext
 from postgres_doctor.scoring import build_report
 
@@ -54,6 +55,7 @@ def scan_files(
     config: Config,
     skipped: list[str] | None = None,
     scanned_paths: list[str] | None = None,
+    runner: str | None = None,
 ) -> DiagnosisReport:
     """Scan an explicit ``(display, path)`` list."""
     per_file: dict[str, list[Finding]] = {}
@@ -67,7 +69,7 @@ def scan_files(
             continue
         per_file[display] = analyze_text(display, text, config=config)
 
-    return build_report(
+    report = build_report(
         per_file,
         min_score=config.min_score,
         metas=RULE_METAS,
@@ -75,6 +77,9 @@ def scan_files(
         skipped_files=unreadable,
         scanned_paths=scanned_paths or [str(item[1]) for item in files],
     )
+    report.runner = runner if runner is not None else config.runner
+    report.transaction_mode = config.transaction_mode
+    return report
 
 
 def scan_path(
@@ -89,6 +94,10 @@ def scan_path(
     if min_score is not None:
         config = Config(**{**config.to_dict(), "min_score": min_score})
 
+    runner = detect_runner(target if target.is_dir() else target.parent)
+    config.transaction_mode = runner.mode
+    config.runner = runner.runner
+
     discovered, skipped = discover_sql_files(
         target,
         include=config.include,
@@ -101,4 +110,5 @@ def scan_path(
         config=config,
         skipped=skipped,
         scanned_paths=[str(target)],
+        runner=runner.runner,
     )

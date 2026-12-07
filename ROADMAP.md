@@ -64,6 +64,7 @@ Postgres Doctor 采用 **“零库连接静态扫描 + 0–100 体检分门禁 +
 - [x] 版本感知规则：`PG006` 仅 PG≤10 报全表重写，`PG011` 在 PG12+ 降级 warning。
 - [x] `tools/generate_rules_doc.py` + 文档一致性测试（文档/README/CHANGELOG 与 `RuleMeta` 漂移即构建失败）。
 - [x] `tools/pre_commit.py`：只拦 staged SQL 的 error。
+- [x] 迁移 runner 事务边界识别（`runners.py`）：Flyway/Prisma/Supabase/Rails/Liquibase 默认按文件包事务，Goose/dbmate/Sqitch 逐语句，Alembic 读 `env.py`，Rails 读 `disable_ddl_transaction!`；`PG008` 据此决定是否报警。
 - [ ] `npx skills add` 跨 Agent 分发适配。
 - [ ] Action 在真实 PR 上的端到端验证（需要先跑到一次外部 PR）。
 
@@ -73,7 +74,7 @@ Postgres Doctor 采用 **“零库连接静态扫描 + 0–100 体检分门禁 +
 
 1. **Skill 分发**：把 `skills/SKILL.md` 打包成 `npx skills add youbilin/postgres-doctor` 可安装的形态，并补一份 Cursor `.cursor/rules` 与 Claude Code plugin 说明。
 2. **Action 端到端**：用本仓库自己开一个 PR（故意提交 `CREATE INDEX` 缺 `CONCURRENTLY`），验证 CI 拦截 + Bot 评论 + Artifact 三步全绿。
-3. **runner 事务边界探测**：读取 `alembic.ini` / `flyway.conf` / `prisma` 配置，判断单文件是否被整体包进事务，让 `PG008` 不再靠文件数量推断。
+3. ~~runner 事务边界探测~~ 已完成（`src/postgres_doctor/runners.py`，含向上 4 级查找与 Rails/Alembic 特例）。
 
 ## 4. 待办：P2 完善与发布
 
@@ -102,5 +103,5 @@ Postgres Doctor 采用 **“零库连接静态扫描 + 0–100 体检分门禁 +
 1. **正则误报——已解决**：词法层把所有非代码内容（注释、字符串、dollar quote）变成不透明 token；新增规则必须基于 `Statement`/`Token`，禁止再引入 `re.search` 于原始 SQL。
 2. **AI 借修复名义大面积改写**：`skills/SKILL.md` 明确「已执行迁移不可变」；`--diff` 默认只评变更文件。后续可加 `--readonly-history` 把非本次变更的迁移降级为 info。
 3. **PG 版本差异——已接入**：`PG006` 在 `target_version >= 11` 且常量为默认值时不再报警；`PG011` 在 12+ 降级。待做：`PG007` 按类型对（`varchar(n)` 加长、`numeric` 扩精度）判定是否真重写。
-4. **单条语句 vs 整文件事务**：`PG008` 只判定「同一文件多条 CONCURRENTLY」，但 Rails/Alembic 的实际事务边界由 runner 决定，后续再补 runner 探测（`sqlite`/`alembic.ini`/`flyway.conf`）。
+4. **单条语句 vs 整文件事务**：已由 `runners.py` 覆盖；未识别 runner 时保守报警并在报告头部标注 `transactions: unknown`。
 5. **SQL 方言边界**：MySQL/TSQL 迁移不在范围内；`--dialect` 参数预留但暂不实现，避免半吊子支持。

@@ -36,6 +36,9 @@ class Config:
     include: list[str] = field(default_factory=lambda: ["**/*.sql"])
     exclude: list[str] = field(default_factory=list)
     config_path: str | None = None
+    # Filled by the scanner from runners.detect_runner: per-file, per-statement or unknown.
+    transaction_mode: str = "unknown"
+    runner: str | None = None
 
     def is_rule_enabled(self, rule_id: str) -> bool:
         if rule_id in self.ignore_rules:

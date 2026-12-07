@@ -82,6 +82,8 @@ class DiagnosisReport:
     min_score: int = 80
     skipped_files: list[str] = field(default_factory=list)
     scanned_paths: list[str] = field(default_factory=list)
+    runner: str | None = None
+    transaction_mode: str = "unknown"
 
     @property
     def error_count(self) -> int:
@@ -119,6 +121,8 @@ class DiagnosisReport:
             "infos": self.info_count,
             "scanned_paths": self.scanned_paths,
             "skipped_files": self.skipped_files,
+            "runner": self.runner,
+            "transaction_mode": self.transaction_mode,
             "findings": [item.to_dict() for item in self.findings],
             "files": [item.to_dict() for item in self.files],
         }
