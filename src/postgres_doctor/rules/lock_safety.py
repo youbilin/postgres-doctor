@@ -451,18 +451,72 @@ def _concurrently_in_transaction(ctx: FileContext) -> Iterator[Finding]:
         )
 
 
+# Statement shapes that only touch the catalog. They take a brief ACCESS
+# EXCLUSIVE lock and return immediately, so demanding a lock_timeout is noise.
+# Deliberately narrow: ALTER COLUMN ... SET NOT NULL / SET DEFAULT / TYPE all
+# scan the heap and must keep firing.
+_METADATA_ONLY_SEQUENCES: tuple[tuple[str, ...], ...] = (
+    ("ENABLE", "ROW", "LEVEL", "SECURITY"),
+    ("DISABLE", "ROW", "LEVEL", "SECURITY"),
+    ("FORCE", "ROW", "LEVEL", "SECURITY"),
+    ("NO", "FORCE", "ROW", "LEVEL", "SECURITY"),
+    ("OWNER", "TO"),
+    ("RENAME", "TO"),
+    ("RENAME", "CONSTRAINT"),
+    ("RENAME", "COLUMN"),
+    ("ATTACH", "PARTITION"),
+    ("DETACH", "PARTITION"),
+    ("CLUSTER", "ON"),
+    ("REPLICA", "IDENTITY"),
+    ("SET", "TABLESPACE"),
+    ("SET", "LOGGED"),
+    ("SET", "UNLOGGED"),
+    ("SET", "SCHEMA"),
+)
+
+
+def _is_metadata_only_alter(statement: Statement) -> bool:
+    """True when the statement's actions never scan the table heap."""
+    tokens = statement.tokens
+    actions = _alter_actions(tokens)
+    if not actions:
+        return True
+    # Words of the first action, in order, starting at its first token.
+    start = actions[0]
+    words: tuple[str, ...] = tuple(
+        token.text.upper()
+        for token in tokens[start : start + 6]
+        if token.kind == WORD
+    )
+    if not words:
+        return True
+    for sequence in _METADATA_ONLY_SEQUENCES:
+        if words[: len(sequence)] == sequence:
+            return True
+    # `SET (fillfactor = 70)` / `RESET (autovacuum_enabled)` are storage params.
+    if words[0] == "RESET":
+        return True
+    if words[0] == "SET" and start + 1 < len(tokens) and is_punct(tokens[start + 1], "("):
+        return True
+    return False
+
+
 def _alter_without_lock_timeout(ctx: FileContext) -> Iterator[Finding]:
     """One finding per file: the risk is file level, not per table."""
     if ctx.has_sequence("SET", "LOCK_TIMEOUT"):
         return
     if "LOCK_TIMEOUT" in ctx.text.upper():
         return
-    first_alter = next(
-        (statement for statement in ctx.statements if statement.starts_with("ALTER", "TABLE")),
-        None,
-    )
-    if first_alter is None:
+
+    risky = [
+        statement
+        for statement in ctx.statements
+        if statement.starts_with("ALTER", "TABLE") and not _is_metadata_only_alter(statement)
+    ]
+    if not risky:
         return
+
+    first_alter = risky[0]
     table = table_reference(first_alter, "TABLE")
     label = table.display if table else "<unknown>"
     first = first_alter.tokens[0]

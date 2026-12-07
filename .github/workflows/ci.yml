@@ -45,6 +45,9 @@ jobs:
       - name: Verify the pre-commit guard exits cleanly on this tree
         run: python tools/pre_commit.py
 
+      - name: Corpus benchmark self-test
+        run: python tools/benchmark.py --self-test
+
       - name: Self-scan the bundled fixtures (must fail with a low score)
         shell: bash
         run: |

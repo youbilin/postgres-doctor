@@ -166,6 +166,35 @@ class TestPgTapAssertions(unittest.TestCase):
         self.assertIn("PG107", fired(sql))
 
 
+class TestPG004MetadataOnlyAlter(unittest.TestCase):
+    """A catalog-only ALTER returns instantly; a lock_timeout demand there is noise."""
+
+    def test_enable_rls_does_not_need_a_lock_timeout(self) -> None:
+        self.assertNotIn("PG004", fired("alter table t enable row level security;"))
+
+    def test_owner_change_does_not_need_a_lock_timeout(self) -> None:
+        self.assertNotIn("PG004", fired("alter table t owner to app_owner;"))
+
+    def test_storage_parameters_do_not_need_a_lock_timeout(self) -> None:
+        self.assertNotIn("PG004", fired("alter table t set (fillfactor = 70);"))
+
+    def test_rename_does_not_need_a_lock_timeout(self) -> None:
+        self.assertNotIn("PG004", fired("alter table t rename to orders_v2;"))
+
+    def test_add_column_still_needs_a_lock_timeout(self) -> None:
+        self.assertIn("PG004", fired("alter table t add column x int;"))
+
+    def test_set_not_null_still_needs_a_lock_timeout(self) -> None:
+        self.assertIn("PG004", fired("alter table t alter column a set not null;"))
+
+    def test_column_type_change_still_needs_a_lock_timeout(self) -> None:
+        self.assertIn("PG004", fired("alter table t alter column a type bigint;"))
+
+    def test_setting_a_lock_timeout_silences_the_file(self) -> None:
+        sql = "SET lock_timeout = '3s';\nalter table t add column x int;"
+        self.assertNotIn("PG004", fired(sql))
+
+
 class TestSupabaseShapes(unittest.TestCase):
     """Whole-file shapes taken from the Supabase migration corpus."""
 
@@ -236,6 +265,24 @@ class TestSupabaseShapes(unittest.TestCase):
     def test_wide_open_write_policy_still_fires(self) -> None:
         sql = "create policy p on public.orders for update using (true) with check (true);"
         self.assertIn("PG204", fired(sql))
+
+    def test_public_insert_only_policy_does_not_fire(self) -> None:
+        """`for insert to public with check (true)` adds rows, it does not leak them."""
+        sql = (
+            'create policy "Anyone can insert feedback"\n'
+            "on feedback\n"
+            "as permissive for insert\n"
+            "to public\n"
+            "with check (true);\n"
+        )
+        self.assertNotIn("PG204", fired(sql))
+
+    def test_update_policy_with_true_check_still_fires(self) -> None:
+        sql = "create policy p on orders for update using (true) with check (true);"
+        self.assertIn("PG204", fired(sql))
+
+    def test_for_all_policy_still_fires(self) -> None:
+        self.assertIn("PG204", fired("create policy p on orders for all using (true);"))
 
     def test_tenant_table_select_true_still_fires(self) -> None:
         sql = (

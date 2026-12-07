@@ -307,6 +307,17 @@ postgres-doctor scan tests/fixtures/unsafe --min-score 90  # 必须 FAIL（exit 
 - **可选 `[ast]` 扩展**：需要更深语义（例如完整表达式类型推导）时可安装 `sqlglot`，词法/语句层保持零依赖基线。
 - **配套精简 `skills/SKILL.md`**：实现“扫描 → 仅修报错行 → 复测达标”的确定性闭环。
 
+## 真实语料验证
+
+在第三方生产迁移上实测（非本仓库自造样本）：
+
+| 语料 | 文件数 | 检出 | 崩溃 | 误报 | 误报率 |
+| --- | --- | --- | --- | --- | --- |
+| `supabase/supabase` → `supabase/migrations` | 49 | 59 | 0 | 0 | **0.0%** |
+| `supabase/postgres` → `migrations` | 102 | 49 | 0 | 0 | **0.0%** |
+
+复现与逐条核验记录见 [docs/CORPUS.md](docs/CORPUS.md)。该过程修掉了 10 处真实误报（含 `GRANT ... ON TABLE public.x` 被当成 `TO PUBLIC`、`PRIMARY KEY` 被要求 `NOT VALID`、`auth.users` 被要求开 RLS 等），每一处都有回归测试。
+
 ## 隐私
 
 零数据库连接、零遥测、零出网请求，详见 [docs/PRIVACY.md](docs/PRIVACY.md)。

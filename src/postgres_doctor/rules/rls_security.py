@@ -319,8 +319,13 @@ def _permissive_predicate(ctx: FileContext) -> Iterator[Finding]:
         tokens = statement.tokens
         words = statement.words
 
-        covers_write = any(word in {"ALL", "INSERT", "UPDATE", "DELETE"} for word in words[3:])
-        is_select_only = "SELECT" in words and not covers_write
+        action_words = set(words[3:])
+        covers_write = bool(action_words & {"ALL", "INSERT", "UPDATE", "DELETE"})
+        is_select_only = "SELECT" in action_words and not covers_write
+        # A public INSERT policy with `with check (true)` lets anonymous users add
+        # rows (spam risk) but leaks nothing and cannot modify other rows. That is
+        # an intentional shape for feedback/contact tables, not an isolation bug.
+        is_insert_only = "INSERT" in action_words and not (action_words & {"ALL", "UPDATE", "DELETE", "SELECT"})
 
         table = _policy_table(tokens)
         tenant_scoped = _has_tenant_column(ctx, table)
@@ -339,6 +344,8 @@ def _permissive_predicate(ctx: FileContext) -> Iterator[Finding]:
             if not always_true:
                 continue
             if is_select_only and not tenant_scoped:
+                continue
+            if is_insert_only and is_word(token, "CHECK"):
                 continue
             yield ctx.finding(
                 PG204,
@@ -510,7 +517,16 @@ def _sensitive_columns(ctx: FileContext) -> Iterator[Finding]:
             for item in columns
             if any(hint in item.lower() for hint in SENSITIVE_COLUMN_HINTS)
             and not any(item.lower().endswith(suffix) for suffix in SAFE_COLUMN_SUFFIXES)
-            and item.lower() not in {"fts_tokens", "title_tokens", "content_tokens", "search_tokens"}
+            and item.lower()
+            not in {
+                "fts_tokens",
+                "title_tokens",
+                "content_tokens",
+                "search_tokens",
+                "delete_token",
+                "reset_token_id",
+            }
+            and not item.lower().endswith("_token_id")
             and types.get(item, "") not in _NON_SECRET_TYPES
         ]
         if not hits:
