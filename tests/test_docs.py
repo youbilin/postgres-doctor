@@ -89,6 +89,30 @@ class TestDocsSync(unittest.TestCase):
         self.assertNotIn("continue-on-error: true", gate)
         self.assertIn("fetch-depth: 0", gate)
 
+    def test_readme_sample_output_matches_the_real_cli(self) -> None:
+        """The console block in the README must be real output, not a mock-up."""
+        import io
+        import re as _re
+        from contextlib import redirect_stdout
+
+        from postgres_doctor.cli import main
+
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        block = _re.search(r"```console\n\$ postgres-doctor scan demo/unsafe\n(.*?)```", readme, _re.S)
+        self.assertIsNotNone(block, "README is missing the demo console block")
+
+        buffer = io.StringIO()
+        with redirect_stdout(buffer):
+            main(["scan", "demo/unsafe", "--min-score", "80", "--no-color"])
+        produced = buffer.getvalue()
+
+        # Compare the load-bearing lines rather than pixel-perfect layout.
+        for line in block.group(1).splitlines():
+            stripped = line.strip()
+            if not stripped:
+                continue
+            self.assertIn(stripped, produced, f"README shows a line the CLI does not print: {stripped!r}")
+
     def test_generate_rules_doc_is_a_fixed_point(self) -> None:
         """Re-running the generator must reproduce docs/RULES.md byte for byte."""
         from tools.generate_rules_doc import render_document

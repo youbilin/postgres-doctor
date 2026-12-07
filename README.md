@@ -11,17 +11,28 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 ```console
-$ postgres-doctor scan supabase/migrations --diff origin/main
+$ postgres-doctor scan demo/unsafe
 
 Postgres Doctor  v0.2.0
-  Health Score: 35/100 [F] FAIL  [#######-------------]
-  1 file(s) · 2 error(s) · 1 warning(s) · 0 info · threshold 80
+  Health Score: 25/100 [F] FAIL  [#####---------------]
+  1 file(s) · 2 error(s) · 3 warning(s) · 0 info · threshold 80
+
+  Files
+     25  001_add_customers.sql  2E 3W
+
+  Findings
 
   ERROR PG001 CREATE INDEX without CONCURRENTLY (1)
-    supabase/migrations/20261207_add_orders_index.sql:4:1
-      CREATE INDEX on 'orders' is not CONCURRENTLY: it holds a SHARE lock and blocks writes for the whole build.
-      > CREATE INDEX idx_orders_user_id ON orders (user_id);
+    001_add_customers.sql:13:1
+      CREATE INDEX on 'customers' is not CONCURRENTLY: it holds a SHARE lock and blocks writes for the whole build.
+      > CREATE INDEX idx_customers_email ON customers (email);
       Fix: Use CREATE INDEX CONCURRENTLY outside a transaction block; on huge tables run it in a separate migration.
+
+  WARNING PG201 Sensitive table without ENABLE ROW LEVEL SECURITY (1)
+    001_add_customers.sql:6:1
+      Sensitive table 'customers' is created without ENABLE ROW LEVEL SECURITY; one missing WHERE leaks every tenant.
+      > CREATE TABLE customers (
+      Fix: ALTER TABLE ... ENABLE ROW LEVEL SECURITY; then add explicit policies for tenant_id / user_id.
 ```
 
 ---
