@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://github.com/youbilin/postgres-doctor#readme
+    about: Rule reference, configuration and CI setup live here.
+  - name: Security / privacy question
+    url: https://github.com/youbilin/postgres-doctor/blob/main/docs/PRIVACY.md
+    about: postgres-doctor never connects to a database and never makes a network request.

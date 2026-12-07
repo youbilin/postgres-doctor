@@ -311,6 +311,10 @@ postgres-doctor scan tests/fixtures/unsafe --min-score 90  # 必须 FAIL（exit 
 
 零数据库连接、零遥测、零出网请求，详见 [docs/PRIVACY.md](docs/PRIVACY.md)。
 
+## 参与贡献
+
+规则类 PR 的门槛只有一条：**正例必须触发、修好之后必须静默**。新增规则需同时提交阳性/阴性 fixture、`RuleMeta` 与文档更新，详见 [CONTRIBUTING.md](CONTRIBUTING.md)。误报请附 `postgres-doctor explain-finding` 的输出开 issue。
+
 ## License
 
 [MIT](LICENSE)

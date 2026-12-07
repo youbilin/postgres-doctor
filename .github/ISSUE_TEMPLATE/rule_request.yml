@@ -1,0 +1,42 @@
+name: Rule request
+description: Propose a new deterministic check
+title: "[rule] "
+labels: ["enhancement", "rule"]
+body:
+  - type: input
+    id: id
+    attributes:
+      label: Proposed rule id
+      description: PG0xx lock/migration, PG1xx query/index, PG2xx security
+      placeholder: PG016
+    validations:
+      required: true
+  - type: textarea
+    id: unsafe
+    attributes:
+      label: SQL that should be flagged
+      render: sql
+    validations:
+      required: true
+  - type: textarea
+    id: safe
+    attributes:
+      label: The correct way to write it
+      description: This becomes the negative fixture that keeps the rule honest.
+      render: sql
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it matters in production
+      description: A concrete failure mode beats a style preference.
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      options: [error, warning, info]
+    validations:
+      required: true
