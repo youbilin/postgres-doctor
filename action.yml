@@ -135,23 +135,47 @@ runs:
         print(f"::notice::Postgres health score {data['score']}/100 ({data['grade']})")
         PY
 
+    - name: Render the markdown report for the pull request comment
+      if: inputs.comment == 'true' && github.event_name == 'pull_request'
+      shell: bash
+      env:
+        PDF_PATH: ${{ inputs.path }}
+        PDF_MIN_SCORE: ${{ inputs.min-score }}
+        PDF_DIFF: ${{ inputs.diff }}
+        PDF_TARGET: ${{ inputs.target-version }}
+        PDF_FAIL_ON_WARNING: ${{ inputs.fail-on-warning }}
+      run: |
+        # A below-threshold scan exits 1 by design; the comment must still render.
+        set +e
+        args=(scan "$PDF_PATH" --min-score "$PDF_MIN_SCORE" --target-version "$PDF_TARGET" --format markdown -o pgdoctor-comment.md)
+        if [ -n "$PDF_DIFF" ]; then
+          args+=(--diff "$PDF_DIFF")
+        fi
+        if [ "$PDF_FAIL_ON_WARNING" = "true" ]; then
+          args+=(--fail-on-warning)
+        fi
+        postgres-doctor "${args[@]}"
+        echo "markdown render exit=$?"
+        if [ ! -s pgdoctor-comment.md ]; then
+          printf '## postgres-doctor\n\n_report rendering failed._\n' > pgdoctor-comment.md
+        fi
+        exit 0
+
     - name: Comment the markdown report on the pull request
       if: inputs.comment == 'true' && github.event_name == 'pull_request'
       uses: actions/github-script@v7
-      env:
-        PDF_MIN_SCORE: ${{ inputs.min-score }}
       with:
         script: |
           const fs = require('fs');
-          const { execSync } = require('child_process');
-          execSync(`postgres-doctor scan "${{ inputs.path }}" --format markdown --min-score "${process.env.PDF_MIN_SCORE}" -o pgdoctor-comment.md`, { stdio: 'inherit', shell: '/bin/bash' });
           const marker = '<!-- postgres-doctor -->';
-          let body = fs.readFileSync('pgdoctor-comment.md', 'utf8');
+          let body = fs.existsSync('pgdoctor-comment.md')
+            ? fs.readFileSync('pgdoctor-comment.md', 'utf8')
+            : '## postgres-doctor\n\n_report rendering failed._';
           body = `${marker}\n${body}`;
           const { owner, repo } = context.repo;
           const issue_number = context.issue.number;
           const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });
-          const existing = comments.find((c) => c.body && c.body.includes(marker));
+          const existing = comments.find((comment) => comment.body && comment.body.includes(marker));
           if (existing) {
             await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
           } else {

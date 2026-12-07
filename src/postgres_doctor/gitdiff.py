@@ -145,19 +145,28 @@ def changed_files(base: str = "origin/main", cwd: Path | None = None) -> list[Ch
 
 
 def changed_sql_under(target: Path, base: str, cwd: Path | None = None) -> list[Path]:
-    """Changed SQL files resolved against *target* (a directory or file)."""
-    root = cwd or Path.cwd()
+    """Changed SQL files resolved against *target* (a directory or file).
+
+    Both sides of the containment check are resolved to absolute paths first.
+    Comparing ``cwd / item.path`` (relative) against ``target.resolve()``
+    (absolute) always raises ValueError, which silently dropped every changed
+    file and made the PR gate pass on an empty set.
+    """
+    root = (cwd or Path.cwd()).resolve()
+    scope = target.resolve()
     files = changed_files(base, root)
     resolved: list[Path] = []
     for item in files:
-        candidate = root / item.path
-        if not candidate.exists():
+        candidate = (root / item.path).resolve()
+        if not candidate.is_file():
             continue
-        if target.is_dir():
+        if scope.is_dir():
             try:
-                candidate.relative_to(target.resolve())
+                candidate.relative_to(scope)
             except ValueError:
                 continue
+        elif candidate != scope:
+            continue
         resolved.append(candidate)
     return resolved
 
