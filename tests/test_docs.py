@@ -75,6 +75,14 @@ class TestDocsSync(unittest.TestCase):
         for name in declared:
             self.assertIn(f"inputs.{name}", action, f"input '{name}' is declared but never used")
 
+    def test_action_gate_reads_step_outputs_not_a_stale_env_file(self) -> None:
+        """A later composite step has no $GITHUB_OUTPUT; it must use steps.<id>.outputs."""
+        action = (ROOT / "action.yml").read_text(encoding="utf-8")
+        gate = action[action.index("- name: Enforce the score gate"):]
+        self.assertIn("steps.scan.outputs.exit_code", gate)
+        self.assertNotIn('"$GITHUB_OUTPUT"', gate)
+        self.assertIn("exit_code=$status", action)
+
     def test_workflows_reference_the_local_action_correctly(self) -> None:
         gate = (ROOT / ".github" / "workflows" / "pr-gate.yml").read_text(encoding="utf-8")
         self.assertIn("uses: ./", gate)
