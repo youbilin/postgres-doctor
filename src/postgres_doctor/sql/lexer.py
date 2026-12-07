@@ -155,6 +155,10 @@ def _scan_block_comment(sql: str, index: int) -> int:
 
 def tokenize(sql: str) -> list[Token]:
     """Split *sql* into tokens, dropping whitespace and comments."""
+    # A UTF-8 BOM is invisible but would otherwise become an operator token and
+    # strip the first statement of its leading keyword.
+    if sql.startswith("\ufeff"):
+        sql = "  " + sql[1:]
     tokens: list[Token] = []
     index = 0
     length = len(sql)

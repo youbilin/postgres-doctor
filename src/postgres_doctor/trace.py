@@ -54,7 +54,7 @@ def parse_location(spec: str) -> tuple[Path, int, str | None]:
 
 
 def trace_finding(path: Path, line: int, rule: str | None, config: Config) -> Trace:
-    text = path.read_text(encoding="utf-8", errors="replace")
+    text = path.read_text(encoding="utf-8-sig", errors="replace")
     statements = split_statements(text)
     covering = [item for item in statements if item.line <= line <= item.end_line]
     findings = analyze_text(str(path), text, config=config)

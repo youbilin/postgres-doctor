@@ -63,7 +63,7 @@ def scan_files(
 
     for display, file_path in files:
         try:
-            text = file_path.read_text(encoding="utf-8", errors="replace")
+            text = file_path.read_text(encoding="utf-8-sig", errors="replace")
         except OSError:
             unreadable.append(display)
             continue
