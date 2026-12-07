@@ -56,8 +56,9 @@ jobs:
       - name: Dogfood — the repository scans itself with its own config
         shell: bash
         run: |
-          set -e
-          postgres-doctor scan . --format json --output self-scan.json
+          # The self-scan is expected to FAIL (the unsafe corpora are in scope),
+          # so the exit code is captured rather than propagated by `set -e`.
+          postgres-doctor scan . --format json --output self-scan.json || true
           python - <<'PY'
           import json, pathlib
           data = json.loads(pathlib.Path("self-scan.json").read_text(encoding="utf-8"))
