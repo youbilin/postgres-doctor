@@ -710,6 +710,9 @@ def _create_table_without_pk(ctx: FileContext) -> Iterator[Finding]:
             continue
         if statement.contains("PRIMARY", "KEY") or statement.contains("UNIQUE"):
             continue
+        # `CREATE TABLE x (LIKE y)` copies the shape, including the primary key.
+        if statement.contains("LIKE"):
+            continue
         if not any(is_punct(token, "(") for token in statement.tokens):
             continue
         index = 2

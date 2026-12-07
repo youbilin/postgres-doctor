@@ -216,9 +216,20 @@ def _rls_enabled_tables(ctx: FileContext) -> set[str]:
     return enabled
 
 
+_PRESERVED_SCHEMA_PREFIXES = ("auth.", "storage.", "realtime.", "extensions.", "vault.", "pgbouncer.", "supabase_", "graphql")
+
+
+def _is_preserved_schema(table: str) -> bool:
+    """Supabase manages auth/storage/realtime schemas; their tables legitimately have no RLS."""
+    lowered = table.lower()
+    return lowered.startswith(_PRESERVED_SCHEMA_PREFIXES)
+
+
 def _rls_missing(ctx: FileContext) -> Iterator[Finding]:
     enabled = _rls_enabled_tables(ctx)
     for name, columns, line, column in _created_tables(ctx):
+        if _is_preserved_schema(name):
+            continue
         basename = name.split(".")[-1]
         if basename not in SENSITIVE_TABLE_NAMES:
             continue
@@ -399,16 +410,30 @@ def _grant_public(ctx: FileContext) -> Iterator[Finding]:
 
 
 def _security_definer(ctx: FileContext) -> Iterator[Finding]:
+    """PG206: SECURITY DEFINER without SET search_path.
+
+    Only the header between CREATE FUNCTION and AS matters. Scanning the whole
+    statement (including the body and any later text) produced a false positive
+    on every migration that touches unrelated statements, so the search is
+    bounded to the attribute clause.
+    """
     for statement in ctx.statements:
         if statement.verb != "CREATE":
             continue
-        if not any(token.matches("FUNCTION", "PROCEDURE") for token in statement.tokens):
+        tokens = statement.tokens
+        if not any(token.matches("FUNCTION", "PROCEDURE") for token in tokens):
             continue
-        if not statement.contains("SECURITY", "DEFINER"):
+        as_index = next(
+            (index for index, token in enumerate(tokens) if token.kind == WORD and token.text.upper() == "AS"),
+            len(tokens),
+        )
+        header = tokens[:as_index]
+        header_words = [token.text.upper() for token in header if token.kind == WORD]
+        if not all(word in header_words for word in ("SECURITY", "DEFINER")):
             continue
-        if statement.contains("SET", "SEARCH_PATH"):
+        if "SET" in header_words and "SEARCH_PATH" in header_words:
             continue
-        first = statement.tokens[0]
+        first = tokens[0]
         yield ctx.finding(
             PG206,
             "SECURITY DEFINER function without SET search_path can be hijacked by a shadowing object.",
@@ -477,6 +502,8 @@ _NON_SECRET_TYPES = frozenset({"tsvector", "tsquery", "vector", "jsonb", "json"}
 
 def _sensitive_columns(ctx: FileContext) -> Iterator[Finding]:
     for name, columns, line, column in _created_tables(ctx):
+        if _is_preserved_schema(name):
+            continue
         types = _column_types(ctx, name)
         hits = [
             item

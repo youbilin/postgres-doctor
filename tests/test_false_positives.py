@@ -81,6 +81,91 @@ class TestPG208CounterColumns(unittest.TestCase):
         self.assertNotIn("PG208", fired("CREATE TABLE t (id int PRIMARY KEY, password_hash text);"))
 
 
+class TestVendorSchemas(unittest.TestCase):
+    """Supabase owns auth/storage/realtime; their tables are not ours to police."""
+
+    def test_auth_users_is_not_flagged_for_rls(self) -> None:
+        sql = (
+            "CREATE TABLE auth.users (\n"
+            "    instance_id uuid,\n"
+            "    id uuid NOT NULL,\n"
+            "    email varchar(255),\n"
+            "    encrypted_password varchar(255),\n"
+            "    confirmation_token varchar(255)\n"
+            ");\n"
+        )
+        rules = fired(sql)
+        self.assertNotIn("PG201", rules)
+        self.assertNotIn("PG208", rules)
+
+    def test_storage_objects_is_not_flagged(self) -> None:
+        sql = "CREATE TABLE storage.objects (id uuid NOT NULL, bucket_id text, secret_token text);"
+        rules = fired(sql)
+        self.assertNotIn("PG201", rules)
+        self.assertNotIn("PG208", rules)
+
+    def test_our_own_schema_is_still_policed(self) -> None:
+        sql = "CREATE TABLE public.accounts (id uuid NOT NULL, tenant_id uuid NOT NULL, api_key text);"
+        rules = fired(sql)
+        self.assertIn("PG201", rules)
+        self.assertIn("PG208", rules)
+
+
+class TestFunctionHeaders(unittest.TestCase):
+    """PG206 must read the attribute clause, not the function body."""
+
+    def test_pgtap_style_function_without_definer_does_not_fire(self) -> None:
+        sql = (
+            "create or replace function public.f(p text) returns table (u text)\n"
+            "language plpgsql as $$\n"
+            "begin\n"
+            "  return query select p;\n"
+            "end;\n"
+            "$$;\n"
+        )
+        self.assertNotIn("PG206", fired(sql))
+
+    def test_definer_with_search_path_does_not_fire(self) -> None:
+        sql = (
+            "create or replace function public.f() returns int\n"
+            "language sql security definer set search_path = pg_catalog, public\n"
+            "as $$ select 1 $$;\n"
+        )
+        self.assertNotIn("PG206", fired(sql))
+
+    def test_definer_without_search_path_fires(self) -> None:
+        sql = (
+            "create or replace function pgbouncer.get_auth(p text) returns table (u text, p text)\n"
+            "language plpgsql security definer\n"
+            "as $$ begin return query select p; end; $$;\n"
+        )
+        self.assertIn("PG206", fired(sql))
+
+    def test_table_like_inherits_its_key(self) -> None:
+        sql = "CREATE TABLE archive.orders (LIKE public.orders INCLUDING ALL);"
+        self.assertNotIn("PG014", fired(sql))
+
+
+class TestPgTapAssertions(unittest.TestCase):
+    """Assertion suites are dozens of one-line SELECTs by design."""
+
+    def test_pgtap_privilege_assertions_are_not_an_n_plus_one(self) -> None:
+        sql = (
+            "SELECT database_privs_are('postgres', 'postgres', ARRAY['CONNECT']);\n"
+            "SELECT schema_privs_are('public', 'postgres', array['CREATE', 'USAGE']);\n"
+            "SELECT schema_privs_are('public', 'anon', array['USAGE']);\n"
+            "SELECT schema_privs_are('public', 'authenticated', array['USAGE']);\n"
+            "SELECT schema_privs_are('public', 'service_role', array['USAGE']);\n"
+            "SELECT table_owner_is('test_priv', 'postgres');\n"
+            "SELECT table_privs_are('test_priv', 'anon', array['SELECT']);\n"
+        )
+        self.assertNotIn("PG107", fired(sql))
+
+    def test_real_loop_still_fires(self) -> None:
+        sql = "\n".join(f"SELECT * FROM orders WHERE id = {n} LIMIT 1;" for n in range(1, 9))
+        self.assertIn("PG107", fired(sql))
+
+
 class TestSupabaseShapes(unittest.TestCase):
     """Whole-file shapes taken from the Supabase migration corpus."""
 

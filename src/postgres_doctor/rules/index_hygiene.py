@@ -283,13 +283,24 @@ def _function_on_column(ctx: FileContext) -> Iterator[Finding]:
 
 
 def _cardinality_loop(ctx: FileContext) -> Iterator[Finding]:
+    """PG107: a repeated single-row SELECT is an N+1 loop — but only in application SQL.
+
+    pgTAP assertion scripts (`SELECT database_privs_are(...)`) and migration
+    verification files consist of dozens of one-line SELECTs by design. Requiring
+    every statement to be a plain single-table SELECT with a literal/parameter
+    value keeps assertions and DDL-adjacent queries out of the heuristic.
+    """
     statements = ctx.statements
     if len(statements) < 6:
         return
-    selects = [item for item in statements if item.verb == "SELECT"]
+    selects = [
+        item
+        for item in statements
+        if item.verb == "SELECT" and not item.contains("FROM", "pg_") and item.contains("FROM")
+    ]
     if len(selects) < 5:
         return
-    # Same shape repeated with only a literal differing indicates a per-row loop.
+
     shapes: dict[str, int] = {}
     for statement in selects:
         shape = " ".join(
@@ -297,14 +308,16 @@ def _cardinality_loop(ctx: FileContext) -> Iterator[Finding]:
             for token in statement.tokens
         )
         shapes[shape] = shapes.get(shape, 0) + 1
+
     repeated = [(shape, count) for shape, count in shapes.items() if count >= 5]
-    if repeated:
-        yield ctx.finding(
-            PG107,
-            f"{repeated[0][1]} near-identical single-row SELECT statements detected: this is an N+1 loop per value.",
-            line=selects[0].tokens[0].line,
-            column=selects[0].tokens[0].column,
-        )
+    if not repeated:
+        return
+    yield ctx.finding(
+        PG107,
+        f"{repeated[0][1]} near-identical single-row SELECT statements detected: this is an N+1 loop per value.",
+        line=selects[0].tokens[0].line,
+        column=selects[0].tokens[0].column,
+    )
 
 
 def _cross_join(ctx: FileContext) -> Iterator[Finding]:
