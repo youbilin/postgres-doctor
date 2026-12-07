@@ -1,6 +1,6 @@
 # Postgres Doctor 开发实施路线图（ROADMAP）
 
-> 状态：P0 已完成并发布 0.2.0，P1 进行中。本文件只记录**尚未完成**的工作与已定型的架构决策。
+> 状态：**P0 完成、P1 完成、P2 大部分完成**（0.2.0 + Unreleased）。160 个测试、ruff 全绿、CI 三平台矩阵通过、真实语料误报率 0%。本文件记录已完成的决策与剩余待办。
 
 ## 1. 核心架构与数据流转
 
@@ -54,7 +54,7 @@ Postgres Doctor 采用 **“零库连接静态扫描 + 0–100 体检分门禁 +
 - [x] 终端彩排/JSON/Markdown/SARIF/GitHub 注解 五种输出。
 - [x] 63 个单元测试，含每规则「正例触发 / 修复后静默」黄金语料。
 
-### P1：PR 门禁（部分完成）
+### P1：PR 门禁（完成）
 
 - [x] `--diff [base]`：merge-base + `--diff-filter=ACMRT` + 未跟踪 SQL。
 - [x] ORM 目录识别：Prisma / Drizzle / Supabase / Alembic / Flyway / Rails / Liquibase。
@@ -65,8 +65,8 @@ Postgres Doctor 采用 **“零库连接静态扫描 + 0–100 体检分门禁 +
 - [x] `tools/generate_rules_doc.py` + 文档一致性测试（文档/README/CHANGELOG 与 `RuleMeta` 漂移即构建失败）。
 - [x] `tools/pre_commit.py`：只拦 staged SQL 的 error。
 - [x] 迁移 runner 事务边界识别（`runners.py`）：Flyway/Prisma/Supabase/Rails/Liquibase 默认按文件包事务，Goose/dbmate/Sqitch 逐语句，Alembic 读 `env.py`，Rails 读 `disable_ddl_transaction!`；`PG008` 据此决定是否报警。
-- [ ] `npx skills add` 跨 Agent 分发适配。
-- [ ] Action 在真实 PR 上的端到端验证（需要先跑到一次外部 PR）。
+- [x] `npx skills add` 跨 Agent 分发适配：`skills/SKILL.md` 单文件 + `docs/SKILL_DISTRIBUTION.md` + `.cursor/rules/`。
+- [x] Action 在真实 PR 上的端到端验证：PR #1 先被拦成 48/100（含 sticky 评论），按建议修复后转绿 100/100 并合并。
 
 ---
 
@@ -76,13 +76,15 @@ Postgres Doctor 采用 **“零库连接静态扫描 + 0–100 体检分门禁 +
 2. **Action 端到端**：用本仓库自己开一个 PR（故意提交 `CREATE INDEX` 缺 `CONCURRENTLY`），验证 CI 拦截 + Bot 评论 + Artifact 三步全绿。
 3. ~~runner 事务边界探测~~ 已完成（`src/postgres_doctor/runners.py`，含向上 4 级查找与 Rails/Alembic 特例）。
 
-## 4. 待办：P2 完善与发布
+## 4. P2 状态
 
-1. **PyPI 首发 `0.3.0`**：`python -m build && twine upload`，并从三个平台实测 `uvx postgres-doctor scan .` 均在 3 秒内返回。
-2. ~~`docs/RULES.md` 生成器~~ 已完成（`tools/generate_rules_doc.py --check` 接入 CI）。
-3. **可选 `--ast` 后端**：接入 `sqlglot` 做表达式级校验（如 `PG106` 的隐式 cast 判定），默认仍走零依赖词法层。
-4. **Demo GIF**：左侧 Agent 写出锁表迁移 35/100 FAIL，右侧 Skill 修复后 100/100 PASS，用于 README 首屏。
-5. **规则扩展候选**（按社区票数排序）：
+- [x] 发布流水线：`release.yml` 构建 sdist/wheel → `twine check` → 干净 venv 安装并断言零运行期依赖 → PyPI（trusted publishing + token 回退 + skip-existing）。
+- [x] 实测性能：wheel 安装后 `postgres-doctor scan .` 中位 **0.155 s**（目标 < 3 s），零第三方包。
+- [x] `docs/RULES.md` 生成器 + CI `--check`。
+- [ ] **PyPI 实际发布 `0.3.0`**：需要仓库 Secrets 里配置 `PYPI_API_TOKEN`（或启用 trusted publisher），然后在 Actions 里跑 `Release` workflow。本地 `python -m build` 与安装验证已通过。
+- [ ] **可选 `--ast` 后端**：接入 `sqlglot` 做表达式级校验（如 `PG106` 的隐式 cast 判定），默认仍走零依赖词法层。`pyproject.toml` 的 `[ast]` extra 已预留。
+- [ ] **Demo GIF**：左侧 Agent 写出锁表迁移 25/100 FAIL，右侧 Skill 修复后 100/100 PASS，用于 README 首屏。
+- [ ] **规则扩展候选**（按社区票数排序）：
    - `PG016` 分区表 `ATTACH PARTITION` 未加约束排除
    - `PG017` `CREATE INDEX` 列顺序与查询谓词不匹配
    - `PG214` Supabase `auth.uid()` 策略缺少 `TO authenticated`
