@@ -21,7 +21,7 @@ from postgres_doctor.report import (
     summary_line,
 )
 from postgres_doctor.rules import RULE_METAS, RULE_IDS
-from postgres_doctor.scanner import analyze_text, scan_files
+from postgres_doctor.scanner import scan_files
 
 VERSION = "0.2.0"
 EXIT_OK = 0
@@ -53,6 +53,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     explain = subparsers.add_parser("explain", help="Show the full description of one rule.")
     explain.add_argument("rule_id", help="Rule id such as PG001")
+
+    trace = subparsers.add_parser(
+        "explain-finding",
+        help="Trace one finding: the covering statement plus the token stream that triggered it.",
+    )
+    trace.add_argument("location", help="FILE:LINE[:RULE], for example migrations/001.sql:12:PG001")
 
     init = subparsers.add_parser("init", help="Write a starter .pgdoctor.toml.")
     init.add_argument("--force", action="store_true", help="Overwrite an existing config file.")
@@ -272,6 +278,12 @@ def _run_explain(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _run_trace(args: argparse.Namespace) -> int:
+    from postgres_doctor.trace import main as trace_main
+
+    return trace_main([args.location])
+
+
 CONFIG_TEMPLATE = """# .pgdoctor.toml — postgres-doctor configuration
 # Docs: https://github.com/youbilin/postgres-doctor
 
@@ -330,6 +342,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _run_rules(args)
     if args.command == "explain":
         return _run_explain(args)
+    if args.command == "explain-finding":
+        return _run_trace(args)
     if args.command == "init":
         return _run_init(args)
     parser.print_help()

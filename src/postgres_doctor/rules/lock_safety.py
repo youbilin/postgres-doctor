@@ -163,10 +163,11 @@ PG011 = RuleMeta(
     penalty=15,
     category="lock",
     summary=(
-        "ALTER TYPE ... ADD VALUE cannot run inside a transaction block before PostgreSQL 12, and the new "
-        "value is unusable until the migration commits."
+        "Before PostgreSQL 12 ALTER TYPE ... ADD VALUE cannot run inside a transaction block at all; on 12+ it "
+        "can, but the new value stays unusable until the transaction commits, so a later statement in the same "
+        "migration that compares against it fails."
     ),
-    fix="Run the enum change in its own non-transactional migration, then use the value in a later one.",
+    fix="Run the enum change in its own migration, then use the new value in a later one.",
     max_penalty=15,
 )
 
@@ -292,6 +293,30 @@ def _add_column_not_null(ctx: FileContext) -> Iterator[Finding]:
                     f"ADD COLUMN '{column_name}' uses a volatile DEFAULT, which rewrites the entire table under an exclusive lock.",
                     line=action[default_pos].line,
                     column=action[default_pos].column,
+                )
+                continue
+
+            # PostgreSQL 10 and earlier rewrite the whole table even for a constant
+            # DEFAULT; 11+ stores it as metadata only, so this is a real finding only
+            # when the project targets an older server.
+            if (
+                has_default
+                and has_not_null
+                and ctx.config.target_version < 11
+                and _default_is_constant(action, default_pos)
+            ):
+                yield ctx.finding(
+                    PG006,
+                    (
+                        f"ADD COLUMN '{column_name}' NOT NULL DEFAULT ... rewrites the whole table on "
+                        f"PostgreSQL {ctx.config.target_version} (metadata-only from 11 onwards)."
+                    ),
+                    line=action[default_pos].line,
+                    column=action[default_pos].column,
+                    suggestion=(
+                        "On PostgreSQL 10 and earlier: add the column nullable, backfill in batches, "
+                        "then SET NOT NULL."
+                    ),
                 )
                 continue
 
@@ -551,18 +576,32 @@ def _foreign_key_without_index(ctx: FileContext) -> Iterator[Finding]:
 
 
 def _alter_type_add_value(ctx: FileContext) -> Iterator[Finding]:
+    target = ctx.config.target_version
     for statement in ctx.statements:
         if not statement.starts_with("ALTER", "TYPE"):
             continue
         if not statement.contains("ADD", "VALUE"):
             continue
         first = statement.tokens[0]
-        yield ctx.finding(
-            PG011,
-            "ALTER TYPE ... ADD VALUE cannot run in a transaction block before PostgreSQL 12 and the value is unusable until commit.",
-            line=first.line,
-            column=first.column,
-        )
+        if target < 12:
+            yield ctx.finding(
+                PG011,
+                f"ALTER TYPE ... ADD VALUE cannot run inside a transaction block on PostgreSQL {target}.",
+                line=first.line,
+                column=first.column,
+            )
+        else:
+            yield ctx.finding(
+                PG011,
+                (
+                    f"On PostgreSQL {target} the new enum value stays unusable until this transaction commits; "
+                    "a later statement in the same migration that uses it fails."
+                ),
+                line=first.line,
+                column=first.column,
+                severity="warning",
+                penalty=10,
+            )
 
 
 def _vacuum_full(ctx: FileContext) -> Iterator[Finding]:

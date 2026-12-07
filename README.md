@@ -127,6 +127,7 @@ postgres-doctor 0.2.0 — 30 rule(s)
 - **同文件同规则递减权重**：第 1、2 次全额，第 3 次 50%，第 4 次 25%，其后 10%。四十条 `SELECT *` 不该等于一次锁表事故。
 - **每条规则每文件有扣分上限**（`max_penalty`），单个噪声模式无法把分数直接压到 0。
 - 评分完全确定：发现项按 `(file, line, column, rule)` 稳定排序后计算，重复运行结果一致。
+- **版本感知**：`target_version` 会改变判定。`ADD COLUMN ... DEFAULT <常量> NOT NULL` 在 PG 11+ 只是元数据操作（不报警），在 PG 10 及以前判为全表重写（`PG006`）；`ALTER TYPE ... ADD VALUE` 在 PG 12+ 从 error 降级为 warning。
 - 等级：`A ≥ 90`、`B ≥ 80`、`C ≥ 70`、`D ≥ 60`、`F < 60`。
 
 ## 使用方式
@@ -152,6 +153,9 @@ postgres-doctor scan . --format markdown --output comment.md
 postgres-doctor scan . --only PG001 --only PG002
 postgres-doctor scan . --ignore PG101
 
+# 误报追溯：打印命中规则的那条语句与完整 token 流
+postgres-doctor explain-finding migrations/001_orders.sql:10:PG001
+
 # 生成配置
 postgres-doctor init
 ```
@@ -167,6 +171,8 @@ postgres-doctor init
 | `--quiet / -q` | 只输出一行摘要 |
 | `--no-color` | 关闭 ANSI 颜色 |
 | `--list-orm` | 打印识别到的 ORM/迁移目录 |
+
+子命令：`scan`、`rules`、`explain <ID>`、`explain-finding <FILE:LINE[:RULE]>`、`init`、`version`。
 
 退出码：`0` 通过，`1` 未达红线，`2` 用法/配置错误。
 
@@ -211,6 +217,18 @@ exclude = []
 ```
 
 配置从扫描目标向上逐级查找；`PG_DOCTOR_MIN_SCORE`、`PG_DOCTOR_TARGET_VERSION`、`PG_DOCTOR_DIFF_BASE`、`PG_DOCTOR_FORMAT`、`PG_DOCTOR_FAIL_ON_WARNING` 可覆盖。优先级：CLI 参数 > 环境变量 > 配置文件 > 内置默认值。
+
+### pre-commit 钩子
+
+`tools/pre_commit.py` 只扫描本次 `git add` 的 SQL，**只拦 error，放行 warning**，不会因风格问题卡住提交：
+
+```bash
+# POSIX
+ln -sf ../../tools/pre_commit.py .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
+# Windows（.git/hooks/pre-commit.bat）
+# @echo off
+# python "%~dp0..\..\tools\pre_commit.py"
+```
 
 ### Agent Skill 闭环
 

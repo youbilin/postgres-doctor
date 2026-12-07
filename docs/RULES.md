@@ -107,9 +107,9 @@ These are the rules that prevent a migration from taking an `ACCESS EXCLUSIVE`/`
 
 **Severity** `error` · **Penalty** -15 (cap -15 per file)
 
-**Why** — ALTER TYPE ... ADD VALUE cannot run inside a transaction block before PostgreSQL 12, and the new value is unusable until the migration commits.
+**Why** — Before PostgreSQL 12 ALTER TYPE ... ADD VALUE cannot run inside a transaction block at all; on 12+ it can, but the new value stays unusable until the transaction commits, so a later statement in the same migration that compares against it fails.
 
-**Fix** — Run the enum change in its own non-transactional migration, then use the value in a later one.
+**Fix** — Run the enum change in its own migration, then use the new value in a later one.
 
 ### `PG012` — VACUUM FULL / CLUSTER on a live table
 

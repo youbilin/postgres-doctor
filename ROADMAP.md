@@ -60,6 +60,10 @@ Postgres Doctor 采用 **“零库连接静态扫描 + 0–100 体检分门禁 +
 - [x] ORM 目录识别：Prisma / Drizzle / Supabase / Alembic / Flyway / Rails / Liquibase。
 - [x] 复合 GitHub Action：门禁 + 注解 + sticky PR 评论 + JSON artifact。
 - [x] 3 OS × 3 Python 版本 CI 矩阵。
+- [x] `explain-finding`：打印命中语句 + token 流，误报可自查。
+- [x] 版本感知规则：`PG006` 仅 PG≤10 报全表重写，`PG011` 在 PG12+ 降级 warning。
+- [x] `tools/generate_rules_doc.py` + 文档一致性测试（文档/README/CHANGELOG 与 `RuleMeta` 漂移即构建失败）。
+- [x] `tools/pre_commit.py`：只拦 staged SQL 的 error。
 - [ ] `npx skills add` 跨 Agent 分发适配。
 - [ ] Action 在真实 PR 上的端到端验证（需要先跑到一次外部 PR）。
 
@@ -69,12 +73,12 @@ Postgres Doctor 采用 **“零库连接静态扫描 + 0–100 体检分门禁 +
 
 1. **Skill 分发**：把 `skills/SKILL.md` 打包成 `npx skills add youbilin/postgres-doctor` 可安装的形态，并补一份 Cursor `.cursor/rules` 与 Claude Code plugin 说明。
 2. **Action 端到端**：用本仓库自己开一个 PR（故意提交 `CREATE INDEX` 缺 `CONCURRENTLY`），验证 CI 拦截 + Bot 评论 + Artifact 三步全绿。
-3. **误报反馈通道**：新增 `postgres-doctor scan --explain-finding <file>:<line>:<rule>` 输出该命中经过的 token 序列，方便用户自行判断误报。
+3. **runner 事务边界探测**：读取 `alembic.ini` / `flyway.conf` / `prisma` 配置，判断单文件是否被整体包进事务，让 `PG008` 不再靠文件数量推断。
 
 ## 4. 待办：P2 完善与发布
 
 1. **PyPI 首发 `0.3.0`**：`python -m build && twine upload`，并从三个平台实测 `uvx postgres-doctor scan .` 均在 3 秒内返回。
-2. **完整 `docs/RULES.md` 生成器**：目前由脚本一次性生成，改为 CI 校验（文档与 `RuleMeta` 不一致即失败）。
+2. ~~`docs/RULES.md` 生成器~~ 已完成（`tools/generate_rules_doc.py --check` 接入 CI）。
 3. **可选 `--ast` 后端**：接入 `sqlglot` 做表达式级校验（如 `PG106` 的隐式 cast 判定），默认仍走零依赖词法层。
 4. **Demo GIF**：左侧 Agent 写出锁表迁移 35/100 FAIL，右侧 Skill 修复后 100/100 PASS，用于 README 首屏。
 5. **规则扩展候选**（按社区票数排序）：
@@ -97,6 +101,6 @@ Postgres Doctor 采用 **“零库连接静态扫描 + 0–100 体检分门禁 +
 
 1. **正则误报——已解决**：词法层把所有非代码内容（注释、字符串、dollar quote）变成不透明 token；新增规则必须基于 `Statement`/`Token`，禁止再引入 `re.search` 于原始 SQL。
 2. **AI 借修复名义大面积改写**：`skills/SKILL.md` 明确「已执行迁移不可变」；`--diff` 默认只评变更文件。后续可加 `--readonly-history` 把非本次变更的迁移降级为 info。
-3. **PG 版本差异**：`target_version` 已可配置（默认 16）。待做：`PG002`/`PG006` 在 `target_version >= 11` 且常量为默认值时不再判为全表重写。
+3. **PG 版本差异——已接入**：`PG006` 在 `target_version >= 11` 且常量为默认值时不再报警；`PG011` 在 12+ 降级。待做：`PG007` 按类型对（`varchar(n)` 加长、`numeric` 扩精度）判定是否真重写。
 4. **单条语句 vs 整文件事务**：`PG008` 只判定「同一文件多条 CONCURRENTLY」，但 Rails/Alembic 的实际事务边界由 runner 决定，后续再补 runner 探测（`sqlite`/`alembic.ini`/`flyway.conf`）。
 5. **SQL 方言边界**：MySQL/TSQL 迁移不在范围内；`--dialect` 参数预留但暂不实现，避免半吊子支持。

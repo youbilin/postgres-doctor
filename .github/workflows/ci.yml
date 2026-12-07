@@ -39,6 +39,12 @@ jobs:
       - name: Run unit tests
         run: python -m unittest discover -s tests -t . -v
 
+      - name: Verify docs are in sync with the rule registry
+        run: python tools/generate_rules_doc.py --check
+
+      - name: Verify the pre-commit guard exits cleanly on this tree
+        run: python tools/pre_commit.py
+
       - name: Self-scan the bundled fixtures (must fail with a low score)
         shell: bash
         run: |

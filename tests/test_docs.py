@@ -1,0 +1,76 @@
+"""Documentation and metadata stay in sync with the code.
+
+The rules table in README, the generated docs/RULES.md and the ``RuleMeta``
+registry are three places that silently drift apart. This test makes drift a
+build failure.
+"""
+
+from __future__ import annotations
+
+import re
+import unittest
+from pathlib import Path
+
+from postgres_doctor import __version__
+from postgres_doctor.rules import RULE_IDS, RULE_METAS
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class TestDocsSync(unittest.TestCase):
+    def test_rule_ids_are_unique_and_ordered(self) -> None:
+        self.assertEqual(len(RULE_IDS), len(set(RULE_IDS)))
+        grouped = {
+            "lock": [rid for rid in RULE_IDS if rid.startswith("PG0")],
+            "query": [rid for rid in RULE_IDS if rid.startswith("PG1")],
+            "security": [rid for rid in RULE_IDS if rid.startswith("PG2")],
+        }
+        for category, ids in grouped.items():
+            for rid in ids:
+                expected = {"lock": "lock", "query": "query", "security": "security"}[category]
+                self.assertEqual(RULE_METAS[rid].category, expected, f"{rid} in the wrong category")
+        self.assertEqual(sum(len(ids) for ids in grouped.values()), len(RULE_IDS))
+
+    def test_every_rule_has_complete_metadata(self) -> None:
+        for rid, meta in RULE_METAS.items():
+            with self.subTest(rule=rid):
+                self.assertEqual(rid, meta.id)
+                self.assertIn(meta.severity, {"error", "warning", "info"})
+                self.assertGreater(meta.penalty, 0)
+                self.assertGreaterEqual(meta.effective_cap, meta.penalty)
+                self.assertTrue(meta.title)
+                self.assertGreater(len(meta.summary), 20)
+                self.assertGreater(len(meta.fix), 10)
+                self.assertIn(meta.category, {"lock", "query", "security"})
+
+    def test_rules_reference_lists_every_rule(self) -> None:
+        text = (ROOT / "docs" / "RULES.md").read_text(encoding="utf-8")
+        for rid in RULE_IDS:
+            self.assertIn(f"`{rid}`", text, f"{rid} missing from docs/RULES.md")
+        self.assertIn(f"**{len(RULE_IDS)} deterministic rules**", text)
+
+    def test_rules_reference_has_no_stale_rules(self) -> None:
+        text = (ROOT / "docs" / "RULES.md").read_text(encoding="utf-8")
+        documented = set(re.findall(r"`(PG\d{3})`", text))
+        self.assertEqual(documented - set(RULE_IDS), set())
+
+    def test_readme_lists_every_rule(self) -> None:
+        text = (ROOT / "README.md").read_text(encoding="utf-8")
+        for rid in RULE_IDS:
+            self.assertIn(f"`{rid}`", text, f"{rid} missing from README")
+
+    def test_version_is_consistent(self) -> None:
+        pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        self.assertIn(f'version = "{__version__}"', pyproject)
+        changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        self.assertIn(f"## [{__version__}]", changelog)
+
+    def test_generate_rules_doc_is_a_fixed_point(self) -> None:
+        """Re-running the generator must reproduce docs/RULES.md byte for byte."""
+        from tools.generate_rules_doc import render_document
+
+        self.assertEqual(render_document(), (ROOT / "docs" / "RULES.md").read_text(encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    unittest.main()
