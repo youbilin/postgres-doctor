@@ -7,3 +7,9 @@ build/
 .pytest_cache/
 .env
 .DS_Store
+
+# postgres-doctor artifacts
+pgdoctor-report.json
+pgdoctor-comment.md
+pgdoctor.sarif
+.pgdoctor-cache/

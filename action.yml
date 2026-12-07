@@ -1,0 +1,175 @@
+name: postgres-doctor
+
+description: Deterministic PostgreSQL migration & SQL health gate (0-100 score, offline static analysis).
+
+author: youbilin
+
+branding:
+  icon: activity
+  color: blue
+
+inputs:
+  path:
+    description: Path to the SQL file or migration directory to scan.
+    required: false
+    default: "."
+  min-score:
+    description: Minimum 0-100 health score. The step fails below this value.
+    required: false
+    default: "80"
+  diff:
+    description: Only scan SQL files changed since this base branch (empty = full scan).
+    required: false
+    default: ""
+  target-version:
+    description: Target PostgreSQL major version (11-18).
+    required: false
+    default: "16"
+  fail-on-warning:
+    description: Treat warnings as failures.
+    required: false
+    default: "false"
+  comment:
+    description: Post (or update) the markdown report as a pull request comment.
+    required: false
+    default: "true"
+  github-annotations:
+    description: Emit GitHub workflow annotations for each finding.
+    required: false
+    default: "true"
+  version:
+    description: postgres-doctor version to install from PyPI (empty = latest).
+    required: false
+    default: ""
+
+outputs:
+  score:
+    description: The computed 0-100 health score.
+    value: ${{ steps.scan.outputs.score }}
+  grade:
+    description: Letter grade derived from the score (A-F).
+    value: ${{ steps.scan.outputs.grade }}
+  passed:
+    description: "true when the score met min-score."
+    value: ${{ steps.scan.outputs.passed }}
+  report:
+    description: Path to the JSON report artifact.
+    value: ${{ steps.scan.outputs.report }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Install postgres-doctor
+      shell: bash
+      run: |
+        if [ -n "${{ inputs.version }}" ]; then
+          python -m pip install "postgres-doctor==${{ inputs.version }}"
+        else
+          python -m pip install --upgrade postgres-doctor || python -m pip install -e "${{ github.action_path }}"
+        fi
+
+    - name: Scan migrations
+      id: scan
+      shell: bash
+      env:
+        PDF_PATH: ${{ inputs.path }}
+        PDF_MIN_SCORE: ${{ inputs.min-score }}
+        PDF_DIFF: ${{ inputs.diff }}
+        PDF_TARGET: ${{ inputs.target-version }}
+        PDF_FAIL_ON_WARNING: ${{ inputs.fail-on-warning }}
+      run: |
+        set +e
+        args=(scan "$PDF_PATH" --min-score "$PDF_MIN_SCORE" --target-version "$PDF_TARGET" --format json --output pgdoctor-report.json)
+        if [ -n "$PDF_DIFF" ]; then
+          args+=(--diff "$PDF_DIFF")
+        fi
+        if [ "$PDF_FAIL_ON_WARNING" = "true" ]; then
+          args+=(--fail-on-warning)
+        fi
+
+        postgres-doctor "${args[@]}"
+        status=$?
+
+        python - <<'PY'
+        import json, os
+        with open("pgdoctor-report.json", encoding="utf-8") as handle:
+            data = json.load(handle)
+        out = os.environ["GITHUB_OUTPUT"]
+        with open(out, "a", encoding="utf-8") as handle:
+            handle.write(f"score={data['score']}\n")
+            handle.write(f"grade={data['grade']}\n")
+            handle.write(f"passed={'true' if data['passed'] else 'false'}\n")
+            handle.write("report=pgdoctor-report.json\n")
+        PY
+
+        echo "exit=$status" >> "$GITHUB_OUTPUT"
+        exit 0
+
+    - name: Print the human report to the log
+      shell: bash
+      env:
+        PDF_PATH: ${{ inputs.path }}
+        PDF_MIN_SCORE: ${{ inputs.min-score }}
+      run: |
+        postgres-doctor scan "$PDF_PATH" --min-score "$PDF_MIN_SCORE" --no-color || true
+
+    - name: Publish findings as workflow annotations
+      if: inputs.github-annotations == 'true'
+      shell: bash
+      run: |
+        python - <<'PY'
+        import json
+        with open("pgdoctor-report.json", encoding="utf-8") as handle:
+            data = json.load(handle)
+        level = {"error": "error", "warning": "warning", "info": "notice"}
+        for item in data["findings"]:
+            command = level.get(item["severity"], "notice")
+            message = f"[{item['rule_id']}] {item['message']} Fix: {item['suggestion']}"
+            message = message.replace("\n", " ").replace("%", "%25").replace("\r", "%0D")
+            print(f"::{command} file={item['file']},line={item['line']},col={item['column']},title={item['rule_id']}::{message}")
+        print(f"::notice::Postgres health score {data['score']}/100 ({data['grade']})")
+        PY
+
+    - name: Comment the markdown report on the pull request
+      if: inputs.comment == 'true' && github.event_name == 'pull_request'
+      uses: actions/github-script@v7
+      env:
+        PDF_MIN_SCORE: ${{ inputs.min-score }}
+      with:
+        script: |
+          const fs = require('fs');
+          const { execSync } = require('child_process');
+          execSync(`postgres-doctor scan "${{ inputs.path }}" --format markdown --min-score "${process.env.PDF_MIN_SCORE}" -o pgdoctor-comment.md`, { stdio: 'inherit', shell: '/bin/bash' });
+          const marker = '<!-- postgres-doctor -->';
+          let body = fs.readFileSync('pgdoctor-comment.md', 'utf8');
+          body = `${marker}\n${body}`;
+          const { owner, repo } = context.repo;
+          const issue_number = context.issue.number;
+          const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });
+          const existing = comments.find((c) => c.body && c.body.includes(marker));
+          if (existing) {
+            await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+          } else {
+            await github.rest.issues.createComment({ owner, repo, issue_number, body });
+          }
+
+    - name: Upload the JSON report
+      uses: actions/upload-artifact@v4
+      with:
+        name: pgdoctor-report
+        path: pgdoctor-report.json
+        if-no-files-found: warn
+
+    - name: Enforce the score gate
+      shell: bash
+      run: |
+        status=$(grep '^exit=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2)
+        if [ "$status" != "0" ]; then
+          echo "::error::postgres-doctor health score did not meet min-score=${{ inputs.min-score }}"
+          exit 1
+        fi

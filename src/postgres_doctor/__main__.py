@@ -1,4 +1,4 @@
-"""Module entrypoint for `python -m postgres_doctor`."""
+"""Entry point for `python -m postgres_doctor`."""
 
 from postgres_doctor.cli import main
 

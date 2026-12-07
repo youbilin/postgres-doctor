@@ -4,18 +4,76 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "postgres-doctor"
-version = "0.1.0"
-description = "Deterministic PostgreSQL migration and SQL safety doctor CLI + Agent Skill"
+version = "0.2.0"
+description = "Deterministic, offline PostgreSQL migration and SQL safety doctor CLI + Agent Skill: 0-100 health score, CI gate, zero database connections."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
+authors = [{ name = "youbilin", email = "youbilon@qq.com" }]
+keywords = [
+  "postgresql",
+  "migrations",
+  "sql",
+  "linter",
+  "static-analysis",
+  "code-review",
+  "ai-agents",
+  "row-level-security",
+  "ci",
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: SQL",
+  "Topic :: Database",
+  "Topic :: Software Development :: Quality Assurance",
+  "Typing :: Typed",
+]
 dependencies = []
 
 [project.optional-dependencies]
 ast = ["sqlglot>=25.0"]
+dev = ["ruff>=0.6", "mypy>=1.10"]
 
 [project.scripts]
 postgres-doctor = "postgres_doctor.cli:main"
 
+[project.urls]
+Homepage = "https://github.com/youbilin/postgres-doctor"
+Repository = "https://github.com/youbilin/postgres-doctor"
+Issues = "https://github.com/youbilin/postgres-doctor/issues"
+Changelog = "https://github.com/youbilin/postgres-doctor/blob/main/CHANGELOG.md"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 118
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "C4", "RET", "PTH"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.11"
+warn_unused_ignores = true
+warn_redundant_casts = true
+disallow_untyped_defs = true
+ignore_missing_imports = true
+files = ["src"]

@@ -1,79 +1,286 @@
 # postgres-doctor
 
 > **Your agent writes dangerous Postgres migrations. This catches them.**
+>
 > 面向 AI 编程时代的 PostgreSQL 迁移与 SQL 确定性体检 CLI + Agent Skill：一条命令给出 0–100 健康分，精准拦截锁表迁移、缺失索引与行级安全（RLS）漏洞。
+
+[![CI](https://github.com/youbilin/postgres-doctor/actions/workflows/ci.yml/badge.svg)](https://github.com/youbilin/postgres-doctor/actions/workflows/ci.yml)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
+[![Zero dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](#技术选型理由)
+[![Offline](https://img.shields.io/badge/network-none-lightgrey.svg)](docs/PRIVACY.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
+```console
+$ postgres-doctor scan supabase/migrations --diff origin/main
+
+Postgres Doctor  v0.2.0
+  Health Score: 35/100 [F] FAIL  [#######-------------]
+  1 file(s) · 2 error(s) · 1 warning(s) · 0 info · threshold 80
+
+  ERROR PG001 CREATE INDEX without CONCURRENTLY (1)
+    supabase/migrations/20261207_add_orders_index.sql:4:1
+      CREATE INDEX on 'orders' is not CONCURRENTLY: it holds a SHARE lock and blocks writes for the whole build.
+      > CREATE INDEX idx_orders_user_id ON orders (user_id);
+      Fix: Use CREATE INDEX CONCURRENTLY outside a transaction block; on huge tables run it in a separate migration.
+```
+
+---
 
 ## 一句话定位
 
-复刻 `millionco/react-doctor`（1.51 万★）的“一条命令 + 0–100 体检分 + Agent 技能闭环”高转化范式，专门为 PostgreSQL 迁移脚本与 SQL 查询提供纯离线静态体检、PR 增量门禁与 AI 自修复闭环。
+复刻 [`millionco/react-doctor`](https://github.com/millionco/react-doctor)（1.5 万 ★）的“一条命令 + 0–100 体检分 + Agent 技能闭环”高转化范式，专门为 PostgreSQL 迁移脚本与 SQL 查询提供**纯离线静态体检、PR 增量门禁与 AI 自修复闭环**。
 
 ## 解决的痛点
 
-1. **AI 写的 SQL 与迁移“看似能跑实则暗藏事故”**：Coding Agent 在开发库跑通 `CREATE INDEX` 或 `ALTER TABLE ADD COLUMN ... NOT NULL` 后直接提交，一上生产大表就引发长时间写入锁表。
-2. **N+1 查询、缺索引与多租户 RLS 遗漏**：垂直数据库后端的静态防呆护栏严重缺失——React 生态已有万星 `react-doctor`，而数据库与后端垂直栈尚处于近乎空白的蓝海阶段。
-3. **防止 AI 借“修 Bug”名义大面积改写正常代码**：通过结构化 JSON 报错与 PR 增量 `--diff` 门禁，把 Agent 修复动作严格限定在被点名的行。
+1. **AI 写的 SQL 与迁移“看似能跑实则暗藏事故”**：Coding Agent 在开发库跑通 `CREATE INDEX` 或 `ALTER TABLE ADD COLUMN ... NOT NULL` 后直接提交，一上生产大表就引发长时间锁表。
+2. **N+1 查询、缺索引与多租户 RLS 遗漏**：垂直数据库后端的静态防呆护栏严重缺失——React 生态已有万星 `react-doctor`，而数据库与后端垂直栈仍近乎空白。
+3. **防止 AI 借“修 Bug”名义大面积改写正常代码**：通过结构化 JSON 报错与 PR 增量 `--diff` 门禁，把 Agent 的修复动作严格限定在被点名的行。
 
-## 技术选型理由
+## 快速开始
 
-- **Python 3.11+（零外部依赖骨架，后续接 `sqlglot` / `pglast` 真 AST）**：
-  - 兼容 `uvx postgres-doctor` 零环境污染一行命令即跑体验，贴合后端与数据工程师主流环境。
-  - MVP 骨架仅用 Python 标准库即可立即运行；P0/P1 阶段通过可选 `[ast]` 扩展引入真 PostgreSQL 解析器，大幅压低正则误报率。
-  - 配套精简 `skills/SKILL.md` 实现“扫描 -> 仅修报错行 -> 复测达标”的确定性闭环。
+```bash
+# 零安装即跑（发布到 PyPI 后）
+uvx postgres-doctor scan .
 
-## 目录结构说明
+# 本地开发
+python -m pip install -e .
+postgres-doctor scan supabase/migrations
+```
+
+```console
+$ postgres-doctor rules
+postgres-doctor 0.2.0 — 30 rule(s)
+
+  PG001  error   -20  [lock] CREATE INDEX without CONCURRENTLY
+  PG002  error   -20  [lock] ADD COLUMN NOT NULL without a safe default
+  PG003  error   -20  [lock] CONCURRENTLY inside a transaction block
+  ...
+```
+
+## 为什么不是又一个正则 linter
+
+正则扫 SQL 是误报率最高的做法：注释里的 `-- CREATE INDEX`、字符串里的 DDL、`$$ ... $$` 包裹的函数体，都会让基于行的匹配疯狂误报或漏报。本项目实现了**真正的 PostgreSQL 词法层**（零外部依赖）：
+
+| 词法特性 | 处理方式 |
+| --- | --- |
+| `--` 行注释 / `/* /* 嵌套 */ */` 块注释 | 完全丢弃，不参与规则匹配 |
+| `'it''s'` 双引号转义、`E'\n'` 转义字符串 | 完整扫描到闭合引号 |
+| `$$ ... $$`、`$tag$ ... $tag$` 函数体 | 视为不透明字面量 |
+| `"Weird ""Column"""` 引号标识符 | 正确还原表名/列名 |
+| `::`、`->>`、`||`、`~*` 多字符运算符 | 最长匹配优先 |
+| `BEGIN ... COMMIT` 事务块 | 逐语句追踪，用于 `PG003` |
+
+语句切分（`sql/statements.py`）会按括号深度切分 `;`，并记录每条语句是否处于显式事务块内，因此 `CREATE INDEX CONCURRENTLY` 在 `BEGIN` 之后的报错能精确指出行号与列号。
+
+## 规则总览（30 条）
+
+### 锁表与迁移安全（PG001–PG012）
+
+| ID | 严重级 | 扣分 | 说明 |
+| --- | --- | --- | --- |
+| `PG001` | error | -20 | `CREATE INDEX` 缺少 `CONCURRENTLY`，构建期间阻塞写入 |
+| `PG002` | error | -20 | `ADD COLUMN ... NOT NULL` 无默认值 |
+| `PG003` | error | -20 | `CONCURRENTLY` 出现在显式事务块内 |
+| `PG004` | warning | -12 | `ALTER TABLE` 前未设置 `lock_timeout` |
+| `PG005` | error | -25 | `DROP TABLE` / `DROP COLUMN` / `TRUNCATE` 破坏性 DDL |
+| `PG006` | error | -20 | 易变默认值（`now()`、`random()`、`gen_random_uuid()`）触发全表重写 |
+| `PG007` | warning | -15 | `ALTER COLUMN TYPE` 重写并独占锁表 |
+| `PG008` | warning | -10 | 单文件出现多个 `CONCURRENTLY`（单事务 runner 会在第二条失败） |
+| `PG009` | warning | -12 | 新增 `CHECK`/`FOREIGN KEY` 未使用 `NOT VALID` |
+| `PG010` | warning | -10 | 外键列缺少索引 |
+| `PG011` | error | -15 | `ALTER TYPE ... ADD VALUE` 无法在事务内执行 |
+| `PG012` | error | -20 | `VACUUM FULL` / `CLUSTER` 长时间独占锁 |
+
+### 查询与索引卫生（PG101–PG110）
+
+| ID | 严重级 | 扣分 | 说明 |
+| --- | --- | --- | --- |
+| `PG101` | warning | -8 | 生产 SQL 使用 `SELECT *` |
+| `PG102` | error | -25 | `UPDATE` / `DELETE` 无 `WHERE` |
+| `PG103` | warning | -8 | `LIKE '%term'` 前导通配符无法用 B-Tree |
+| `PG104` | info | -5 | `ORDER BY` 无 `LIMIT` |
+| `PG105` | warning | -8 | `NOT IN (子查询)` 的 NULL 陷阱 |
+| `PG106` | warning | -8 | `WHERE` 中对索引列套函数 |
+| `PG107` | info | -5 | 同一形状的逐行 `SELECT`（N+1） |
+| `PG108` | warning | -12 | 逗号连接且无连接谓词（笛卡尔积） |
+| `PG109` | info | -5 | `JOIN` / `USING` 隐式类型转换 |
+| `PG110` | info | -4 | 用 `DISTINCT` 掩盖 fan-out |
+
+### 行级安全与加固（PG201–PG208）
+
+| ID | 严重级 | 扣分 | 说明 |
+| --- | --- | --- | --- |
+| `PG201` | warning | -15 | 多租户/敏感表未 `ENABLE ROW LEVEL SECURITY` |
+| `PG202` | error | -15 | 写策略缺少 `WITH CHECK` |
+| `PG203` | warning | -10 | 未 `FORCE ROW LEVEL SECURITY`，表属主绕过策略 |
+| `PG204` | error | -20 | `USING (true)` 伪隔离策略 |
+| `PG205` | warning | -12 | `GRANT ... TO PUBLIC` |
+| `PG206` | error | -18 | `SECURITY DEFINER` 未固定 `search_path` |
+| `PG207` | warning | -12 | `EXECUTE` 拼接动态 SQL |
+| `PG208` | info | -6 | 明文存储的密码/令牌/卡号类列 |
+
+`postgres-doctor rules --category lock` 只看某一域，`postgres-doctor explain PG001` 查看完整说明与修法。
+
+## 0–100 评分模型
+
+- 每条规则声明基础扣分；`error > warning > info`。
+- **同文件同规则递减权重**：第 1、2 次全额，第 3 次 50%，第 4 次 25%，其后 10%。四十条 `SELECT *` 不该等于一次锁表事故。
+- **每条规则每文件有扣分上限**（`max_penalty`），单个噪声模式无法把分数直接压到 0。
+- 评分完全确定：发现项按 `(file, line, column, rule)` 稳定排序后计算，重复运行结果一致。
+- 等级：`A ≥ 90`、`B ≥ 80`、`C ≥ 70`、`D ≥ 60`、`F < 60`。
+
+## 使用方式
+
+### CLI
+
+```bash
+# 全量扫描目录
+postgres-doctor scan .
+
+# 只扫描本次 PR 变更的 SQL（相对 merge-base），历史迁移不会阻塞新开发
+postgres-doctor scan . --diff origin/main
+
+# CI 门禁：低于 90 分即失败
+postgres-doctor scan db/migrations --min-score 90
+
+# 机器可读
+postgres-doctor scan . --format json
+postgres-doctor scan . --format sarif --output pgdoctor.sarif
+postgres-doctor scan . --format markdown --output comment.md
+
+# 只跑某几条 / 忽略某几条
+postgres-doctor scan . --only PG001 --only PG002
+postgres-doctor scan . --ignore PG101
+
+# 生成配置
+postgres-doctor init
+```
+
+| 选项 | 说明 |
+| --- | --- |
+| `--format` | `text`（默认）`json` `markdown` `sarif` `github` |
+| `--min-score` | 0–100 红线，默认 80 |
+| `--diff [BASE]` | 仅扫描相对 BASE 变更的 SQL（默认取配置 `diff_base`） |
+| `--target-version` | 目标 PG 大版本 11–18 |
+| `--fail-on-warning` | 警告也视为失败 |
+| `--output / -o` | 报告写入文件 |
+| `--quiet / -q` | 只输出一行摘要 |
+| `--no-color` | 关闭 ANSI 颜色 |
+| `--list-orm` | 打印识别到的 ORM/迁移目录 |
+
+退出码：`0` 通过，`1` 未达红线，`2` 用法/配置错误。
+
+### GitHub Action
+
+```yaml
+name: Postgres migration gate
+on: [pull_request]
+
+jobs:
+  postgres-doctor:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0        # --diff 需要 merge-base
+      - uses: youbilin/postgres-doctor@main
+        with:
+          path: supabase/migrations
+          diff: origin/main     # 只评本次 PR 新增/修改的迁移
+          min-score: "90"
+```
+
+Action 会：安装工具 → 按 `--diff` 计分 → 输出工作流注解 → 更新同一条 PR 评论（sticky）→ 上传 JSON 报告 artifact → 未达红线时失败。
+
+### 配置文件 `.pgdoctor.toml`
+
+```toml
+[tool.pgdoctor]
+min_score = 80
+target_version = 16
+diff_base = "origin/main"
+fail_on_warning = false
+ignore_rules = ["PG104"]
+only_rules = []
+ignore_paths = ["**/generated/**"]
+include = ["**/*.sql"]
+exclude = []
+```
+
+配置从扫描目标向上逐级查找；`PG_DOCTOR_MIN_SCORE`、`PG_DOCTOR_TARGET_VERSION`、`PG_DOCTOR_DIFF_BASE`、`PG_DOCTOR_FORMAT`、`PG_DOCTOR_FAIL_ON_WARNING` 可覆盖。优先级：CLI 参数 > 环境变量 > 配置文件 > 内置默认值。
+
+### Agent Skill 闭环
+
+`skills/SKILL.md` 让 Claude Code / Codex / Cursor 按确定性闭环工作：
+
+```bash
+postgres-doctor scan . --format json   # 1. 基线
+# 2. 仅修被点名的行（error + warning），绝不批量重写历史迁移
+postgres-doctor scan . --min-score 80  # 3. 复测达标
+```
+
+## 目录结构
 
 ```text
 postgres-doctor/
-├── .env.example                       # 最低及格分、输出格式、目标 PG 版本与 Diff 基准配置
-├── .gitignore                         # 忽略 Python 缓存、虚拟环境与构建产物
-├── pyproject.toml                     # PEP 621 项目元数据、uvx CLI 入口与可选 AST 依赖
-├── README.md                          # 项目定位、痛点、技术选型与本地运行说明
-├── ROADMAP.md                         # 核心架构、P0/P1/P2 计划、高星增长点与避坑指南
+├── action.yml                        # 复合 GitHub Action（门禁 + 注解 + PR 评论 + artifact）
+├── pyproject.toml                    # PEP 621 元数据、uvx 入口、ruff/mypy/pytest 配置
+├── CHANGELOG.md
+├── README.md / ROADMAP.md
+├── .github/workflows/ci.yml          # 3 OS × Python 3.11/3.12/3.13 矩阵 + 门禁自测
 ├── docs/
-│   ├── ARCHITECTURE.md                # 扫描发现、规则引擎、0-100 评分与 Skill 闭环架构
-│   └── PRIVACY.md                     # 纯离线静态分析、不连生产库与零遥测声明
-├── skills/
-│   └── SKILL.md                       # 配套 Agent 闭环自修复技能规范
-├── src/
-│   └── postgres_doctor/
-│       ├── __init__.py                # 包版本与 scan_path 导出
-│       ├── __main__.py                # python -m postgres_doctor 入口
-│       ├── cli.py                     # argparse CLI（scan / --format / --min-score / --diff）
-│       ├── models.py                  # Finding 与 DiagnosisReport 数据模型
-│       ├── scanner.py                 # .sql 文件发现与 0-100 健康分计算器
-│       └── rules/
-│           ├── __init__.py            # 内置规则注册表
-│           ├── lock_safety.py         # 锁表迁移检查（PG001 缺 CONCURRENTLY / PG002 NOT NULL）
-│           ├── index_hygiene.py       # 查询与索引卫生检查（PG101 SELECT *）
-│           └── rls_security.py        # 多租户行级安全检查（PG201 缺 ENABLE RLS）
-└── tests/
-    ├── test_scanner.py                # 危险迁移检出与安全迁移 100 分测试
-    └── fixtures/
-        └── unsafe_migration.sql       # 模拟 AI 生成的锁表/缺 RLS 测试夹具
+│   ├── ARCHITECTURE.md               # 发现层 / 词法层 / 规则引擎 / 评分 / Skill 闭环
+│   ├── PRIVACY.md                    # 纯离线、零遥测声明
+│   └── RULES.md                      # 30 条规则的完整说明
+├── skills/SKILL.md                   # Agent 自修复技能规范
+├── src/postgres_doctor/
+│   ├── cli.py                        # scan / rules / explain / init / version
+│   ├── config.py                     # .pgdoctor.toml + 环境变量
+│   ├── discovery.py                  # 文件发现 + ORM 目录识别
+│   ├── gitdiff.py                    # --diff PR 增量门禁
+│   ├── models.py                     # Finding / FileReport / DiagnosisReport
+│   ├── report.py                     # text / json / markdown / sarif / github 渲染
+│   ├── scanner.py                    # 编排：发现 → 规则 → 报告
+│   ├── scoring.py                    # 0–100 评分（递减权重 + 规则上限）
+│   ├── sql/
+│   │   ├── lexer.py                  # PostgreSQL 词法器
+│   │   ├── statements.py             # 语句切分 + 事务块追踪
+│   │   └── util.py                   # 限定名、括号、列清单解析
+│   └── rules/
+│       ├── base.py                   # RuleMeta / FileContext
+│       ├── lock_safety.py            # PG001–PG012
+│       ├── index_hygiene.py          # PG101–PG110
+│       └── rls_security.py           # PG201–PG208
+└── tests/                            # 63 个测试 + safe/unsafe 黄金语料
 ```
 
-## 本地启动与验证
+## 本地开发与验证
 
-环境要求：**Python >= 3.11**（无需 `pip install`，标准库即可直接运行当前脚手架）。
-
-```powershell
-# PowerShell 示例
-cd postgres-doctor
-$env:PYTHONPATH = "src"
-
-# 1. 查看 CLI 帮助
-python -m postgres_doctor --help
-
-# 2. 扫描示例危险迁移文件（允许低于 80 分仅作查看演示）
-python -m postgres_doctor scan tests/fixtures/unsafe_migration.sql --min-score 0
-
-# 3. 运行单元测试
-python -m unittest discover -s tests -v
-```
+环境要求：**Python >= 3.11**（标准库即可运行，无运行期依赖）。
 
 ```bash
-# macOS / Linux (Bash/Zsh) 等效命令
 cd postgres-doctor
-PYTHONPATH=src python -m postgres_doctor scan tests/fixtures/unsafe_migration.sql --min-score 0
-PYTHONPATH=src python -m unittest discover -s tests -v
+python -m pip install -e .            # 或只用 PYTHONPATH=src
+
+python -m unittest discover -s tests -t . -v   # 63 个测试
+postgres-doctor scan tests/fixtures/safe --min-score 100   # 必须 100/100
+postgres-doctor scan tests/fixtures/unsafe --min-score 90  # 必须 FAIL（exit 1）
 ```
+
+## 技术选型理由
+
+- **Python 3.11+，运行期零依赖**：兼容 `uvx postgres-doctor` 零环境污染的一行命令体验，贴合后端与数据工程师主流环境；CI 里毫秒级启动，无需拉取解析器 wheel。
+- **自带 PostgreSQL 词法器而非正则**：兼顾“零依赖”与“低误报”。目标 PG 版本差异（例如 PG 11 起常量 `DEFAULT` 不再重写全表）由 `target_version` 配置承载，而不是靠正则猜。
+- **可选 `[ast]` 扩展**：需要更深语义（例如完整表达式类型推导）时可安装 `sqlglot`，词法/语句层保持零依赖基线。
+- **配套精简 `skills/SKILL.md`**：实现“扫描 → 仅修报错行 → 复测达标”的确定性闭环。
+
+## 隐私
+
+零数据库连接、零遥测、零出网请求，详见 [docs/PRIVACY.md](docs/PRIVACY.md)。
+
+## License
+
+[MIT](LICENSE)
