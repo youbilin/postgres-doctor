@@ -53,6 +53,23 @@ jobs:
       - name: Corpus benchmark self-test
         run: python tools/benchmark.py --self-test
 
+      - name: Dogfood — the repository scans itself with its own config
+        shell: bash
+        run: |
+          set -e
+          postgres-doctor scan . --format json --output self-scan.json
+          python - <<'PY'
+          import json, pathlib
+          data = json.loads(pathlib.Path("self-scan.json").read_text(encoding="utf-8"))
+          # The negative corpora must keep producing findings, otherwise the
+          # fixture suite is no longer exercising the rules.
+          assert data["findings"], "self-scan produced no findings; the negative corpus is broken"
+          assert not data["passed"], "self-scan should fail on the intentional unsafe fixtures"
+          print(f"self-scan: {data['score']}/100, {len(data['findings'])} findings (expected)")
+          PY
+          postgres-doctor scan tests/fixtures/safe --min-score 100
+          postgres-doctor scan demo/safe --min-score 100
+
       - name: Self-scan the bundled fixtures (must fail with a low score)
         shell: bash
         run: |

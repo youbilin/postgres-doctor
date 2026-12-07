@@ -22,6 +22,9 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - `runners.py`: migration runner detection (Flyway, Prisma, Supabase, Rails,
   Alembic, goose, dbmate, Sqitch, Liquibase) so `PG008` reflects the real
   transaction boundary.
+- `.pgdoctor.toml` at the repository root, so the project scans itself with the
+  configuration it ships and `tests/test_config.py` (8 tests) proves that file
+  loads, matches the defaults and silences no rule.
 - Ruff-clean tree, linted in CI.
 
 ### Fixed

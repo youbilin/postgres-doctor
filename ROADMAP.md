@@ -81,6 +81,7 @@ Postgres Doctor 采用 **“零库连接静态扫描 + 0–100 体检分门禁 +
 - [x] 发布流水线：`release.yml` 构建 sdist/wheel → `twine check` → 干净 venv 安装并断言零运行期依赖 → PyPI（trusted publishing + token 回退 + skip-existing）。
 - [x] 实测性能：wheel 安装后 `postgres-doctor scan .` 中位 **0.155 s**（目标 < 3 s），零第三方包。
 - [x] `docs/RULES.md` 生成器 + CI `--check`。
+- [x] 仓库自带 `.pgdoctor.toml`（dogfooding）：`tests/test_config.py` 校验其值与内置默认一致、不静音任何规则、正负语料仍在扫描范围内，并断言 CLI 默认会读到它。
 - [ ] **PyPI 实际发布 `0.3.0`**：需要仓库 Secrets 里配置 `PYPI_API_TOKEN`（或启用 trusted publisher），然后在 Actions 里跑 `Release` workflow。本地 `python -m build` 与安装验证已通过。
 - [ ] **可选 `--ast` 后端**：接入 `sqlglot` 做表达式级校验（如 `PG106` 的隐式 cast 判定），默认仍走零依赖词法层。`pyproject.toml` 的 `[ast]` extra 已预留。
 - [ ] **Demo GIF**：左侧 Agent 写出锁表迁移 25/100 FAIL，右侧 Skill 修复后 100/100 PASS，用于 README 首屏。

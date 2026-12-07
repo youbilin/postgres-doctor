@@ -1,0 +1,29 @@
+# postgres-doctor's own configuration (dogfooding).
+# This file is loaded by `postgres-doctor scan .` because discovery walks up from
+# the scan target. Values deliberately match the built-in defaults so that the
+# repository's own behaviour is the shipped default — if a default changes, this
+# file must change with it, which is exactly the signal we want.
+
+[tool.pgdoctor]
+# Fail below this score. CI uses a stricter --min-score for the release jobs.
+min_score = 80
+
+# We target the newest stable PostgreSQL major.
+target_version = 16
+
+# Base branch for `postgres-doctor scan . --diff`.
+diff_base = "origin/main"
+
+# Warnings are advisory here: the fixtures intentionally contain warnings.
+fail_on_warning = false
+
+# No rule is globally silenced. tests/fixtures/unsafe exists precisely to fire
+# every rule, so ignoring any of them here would hide a regression.
+ignore_rules = []
+only_rules = []
+
+# Never scan dependency trees or generated output. `tests/fixtures/unsafe` and
+# `demo/unsafe` stay in scope on purpose: they are the negative corpus.
+ignore_paths = ["**/node_modules/**", "**/.venv/**", "**/dist/**", "**/build/**"]
+exclude = []
+include = ["**/*.sql"]
