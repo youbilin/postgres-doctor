@@ -49,7 +49,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          postgres-doctor scan tests/fixtures --min-score 90 --format json --output report.json
+          postgres-doctor scan tests/fixtures/unsafe --min-score 90 --format json --output report.json
           status=$?
           echo "exit=$status"
           python -c "import json;d=json.load(open('report.json'));print(d['score'], len(d['findings']))"
@@ -62,7 +62,7 @@ jobs:
         shell: bash
         run: |
           set -e
-          postgres-doctor scan tests/fixtures/safe_migration.sql --min-score 100
+          postgres-doctor scan tests/fixtures/safe --min-score 100
 
   gate:
     name: Migration gate demo
@@ -76,7 +76,7 @@ jobs:
       - name: Run the bundled GitHub Action against the demo PR corpus
         uses: ./
         with:
-          path: tests/fixtures
+          path: tests/fixtures/unsafe
           min-score: "90"
           comment: "false"
           fail-on-warning: "false"
